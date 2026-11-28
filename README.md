@@ -463,9 +463,19 @@ Choosing "always allow" appends a rule to `config.toml`.
 ## Architecture
 
 ```
-src/cli.rs            clap surface and exit codes
+crates/mybot-protocol/  canonical Message/Block/ToolResult model
+crates/mybot-core/      agent, providers, tools, sessions, permissions
+crates/mybot-tui/       ratatui UI (feature "tui")
+src/cli.rs              clap surface and exit codes
+src/commands/           subcommand handlers
+src/headless/           non-interactive runner and output formats
+src/update/             release lookup, checksum verification, self-replace
+```
+
+Inside `crates/mybot-core/`:
+
+```
 src/config/           config.toml, provider resolution, data paths
-src/protocol/         canonical Message/Block/ToolResult model
 src/providers/        SSE decoder, Anthropic, OpenAI, mock provider
 src/agent/            turn loop, delta assembler, events
 src/tools/            read, write, edit, bash, grep, glob, todowrite, memory
@@ -474,21 +484,22 @@ src/memory.rs         project memory store and prompt index
 src/subagents/        agent definitions and the `agent` tool
 src/team/             task board, inboxes, background teammates
 src/version.rs        build identity from Cargo and git
-src/update/           release lookup, checksum verification, self-replace
 src/permissions/      modes, rules, bash classifier, path checks
 src/session/          JSONL session ledger
 src/prompt/           system prompt assembly and project context
-src/headless/         non-interactive runner and output formats
-src/tui/              ratatui UI (feature "tui")
 ```
+
+`mybot-protocol` ← `mybot-core` ← {`mybot-tui`, `mybot`}. The core never depends
+on a frontend, so a new server or desktop shell can reuse the agent runtime
+without pulling `ratatui` in.
 
 The agent loop is shared by the TUI and headless mode: both consume the same
 `AgentEvent` stream, so tool execution and permission handling have exactly one
 implementation. Sub-agents and teammates reuse that loop instead of duplicating
 it.
 
-Every source file in `src/`, `tests/`, and `benches/` is limited to 400 lines;
-`tests/structure.rs` enforces the rule.
+Every source file under `src/`, `tests/`, `benches/`, and `crates/` is limited to
+400 lines; `tests/structure.rs` enforces the rule across the workspace.
 
 ## Tests
 
