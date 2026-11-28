@@ -489,6 +489,8 @@ Choosing "always allow" appends a rule to `config.toml`.
 crates/mybot-protocol/  canonical Message/Block/ToolResult model
 crates/mybot-core/      agent, providers, tools, sessions, permissions
 crates/mybot-tui/       ratatui UI (feature "tui")
+crates/mybot-server/    loopback HTTP + SSE API (`mybot serve`)
+apps/desktop/           Tauri 2 + React desktop shell (own workspace)
 src/cli.rs              clap surface and exit codes
 src/commands/           subcommand handlers
 src/headless/           non-interactive runner and output formats

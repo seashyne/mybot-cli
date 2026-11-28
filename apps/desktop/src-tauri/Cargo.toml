@@ -1,0 +1,18 @@
+[package]
+name = "mybot-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "mybot desktop shell"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+axum = "0.8"
+mybot-core = { path = "../../../crates/mybot-core" }
+mybot-server = { path = "../../../crates/mybot-server" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["cors"] }
