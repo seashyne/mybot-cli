@@ -1,0 +1,14 @@
+[package]
+name = "mybot-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Provider-independent conversation types shared by the mybot crates"
+
+[lib]
+name = "mybot_protocol"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
