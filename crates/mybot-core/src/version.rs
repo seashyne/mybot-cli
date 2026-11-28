@@ -11,7 +11,7 @@ pub const TARGET: &str = env!("MYBOT_TARGET");
 /// One-line version used by `--version`.
 pub const SHORT: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("MYBOT_GIT_SHA"), ")");
 /// Embedded release notes displayed by `/changelog` and the welcome card.
-pub const CHANGELOG: &str = include_str!("../CHANGELOG.md");
+pub const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
 /// Extract compact one-line bullet highlights from the latest release section.
 pub fn latest_changelog_highlights(limit: usize) -> Vec<String> {

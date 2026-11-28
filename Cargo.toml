@@ -58,38 +58,33 @@ default = ["tui"]
 tui = ["dep:ratatui", "dep:crossterm"]
 
 [dependencies]
-async-stream = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 crossterm = { workspace = true, optional = true }
 dirs = { workspace = true }
 futures-util = { workspace = true }
-globset = { workspace = true }
 hex = { workspace = true }
 ignore = { workspace = true }
 libc = { workspace = true }
+mybot-core = { path = "crates/mybot-core" }
 mybot-protocol = { path = "crates/mybot-protocol" }
 ratatui = { workspace = true, optional = true }
-regex = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 syntect = { workspace = true }
-tempfile = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
-toml = { workspace = true }
-uuid = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
 axum = { workspace = true }
 criterion = { workspace = true }
 predicates = { workspace = true }
+tempfile = { workspace = true }
 
 [[bench]]
 name = "core"

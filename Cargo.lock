@@ -1707,7 +1707,6 @@ name = "mybot"
 version = "0.7.0"
 dependencies = [
  "assert_cmd",
- "async-stream",
  "async-trait",
  "axum",
  "chrono",
@@ -1716,20 +1715,41 @@ dependencies = [
  "crossterm",
  "dirs",
  "futures-util",
- "globset",
  "hex",
  "ignore",
  "libc",
+ "mybot-core",
  "mybot-protocol",
  "predicates",
  "ratatui",
- "regex",
  "reqwest",
  "semver",
  "serde",
  "serde_json",
  "sha2",
  "syntect",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "mybot-core"
+version = "0.7.0"
+dependencies = [
+ "async-stream",
+ "async-trait",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "globset",
+ "ignore",
+ "libc",
+ "mybot-protocol",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
