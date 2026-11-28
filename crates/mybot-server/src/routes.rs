@@ -1,0 +1,240 @@
+use std::convert::Infallible;
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use futures_util::stream::Stream;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use mybot_core::agent::AgentEvent;
+use mybot_core::error::AppError;
+use mybot_core::permissions::Decision;
+use mybot_core::session::Session;
+
+use crate::state::{AppState, TurnEntry};
+use crate::wire::ServerEvent;
+
+pub struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl ApiError {
+    fn not_found(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            message: message.into(),
+        }
+    }
+
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<AppError> for ApiError {
+    fn from(error: AppError) -> Self {
+        let status = match error.exit_code() {
+            2 | 3 => StatusCode::BAD_REQUEST,
+            130 => StatusCode::CONFLICT,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self {
+            status,
+            message: error.to_string(),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({"error": self.message}))).into_response()
+    }
+}
+
+pub async fn health() -> Json<Value> {
+    Json(json!({"ok": true, "name": "mybot", "version": mybot_core::version::VERSION}))
+}
+
+pub async fn meta(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({
+        "cwd": state.cwd,
+        "model": state.model,
+        "permission": state.permission.label(),
+        "sessions": state.sessions.lock().await.len(),
+    }))
+}
+
+pub async fn list_sessions() -> Result<Json<Value>, ApiError> {
+    let headers = Session::list()?;
+    Ok(Json(json!({ "sessions": headers })))
+}
+
+pub async fn create_session(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, ApiError> {
+    let slot = state.create_session().await?;
+    Ok(Json(json!({
+        "id": slot.id,
+        "provider": slot.provider,
+        "model": slot.model,
+    })))
+}
+
+pub async fn get_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if let Some(slot) = state.sessions.lock().await.get(&id) {
+        let agent = slot.agent.lock().await;
+        return Ok(Json(json!({
+            "id": slot.id,
+            "provider": slot.provider,
+            "model": slot.model,
+            "messages": agent.messages(),
+        })));
+    }
+    let session = Session::open(&id).map_err(|_| ApiError::not_found(format!("no session {id}")))?;
+    Ok(Json(json!({
+        "id": session.id(),
+        "provider": session.header.provider,
+        "model": session.header.model,
+        "messages": session.messages,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct TurnRequest {
+    pub input: String,
+    #[serde(default)]
+    pub images: Option<Vec<mybot_protocol::ImageAttachment>>,
+}
+
+pub async fn start_turn(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<TurnRequest>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
+    if body.input.trim().is_empty() {
+        return Err(ApiError::bad_request("input is required"));
+    }
+    let slot = state.slot(&id).await?;
+    let turn_id = Uuid::new_v4().to_string();
+    let cancel = CancellationToken::new();
+    state.turns.lock().await.insert(
+        turn_id.clone(),
+        TurnEntry {
+            session: slot.id.clone(),
+            cancel: cancel.clone(),
+        },
+    );
+
+    let (tx, rx) = mpsc::channel::<ServerEvent>(256);
+    slot.prompter.bind(tx.clone()).await;
+
+    let task_slot = slot.clone();
+    let task_state = state.clone();
+    let task_tx = tx.clone();
+    let task_cancel = cancel.clone();
+    let task_turn = turn_id.clone();
+    let input = body.input;
+    let images = body.images.unwrap_or_default();
+    tokio::spawn(async move {
+        // The agent speaks `AgentEvent`; the stream speaks `ServerEvent`, which
+        // also carries approvals. One forwarder bridges the two.
+        let (agent_tx, mut agent_rx) = mpsc::channel::<AgentEvent>(256);
+        let forward = {
+            let tx = task_tx.clone();
+            tokio::spawn(async move {
+                while let Some(event) = agent_rx.recv().await {
+                    if tx.send(ServerEvent::Agent(event)).await.is_err() {
+                        break;
+                    }
+                }
+            })
+        };
+        let outcome = {
+            let mut agent = task_slot.agent.lock().await;
+            agent
+                .run_turn_with_images(&input, images, &agent_tx, &task_cancel)
+                .await
+        };
+        drop(agent_tx);
+        let _ = forward.await;
+        if let Err(error) = outcome {
+            let _ = task_tx.send(ServerEvent::Failed(error.to_string())).await;
+        }
+        task_slot.prompter.unbind().await;
+        drop(task_tx);
+        task_state.turns.lock().await.remove(&task_turn);
+    });
+    drop(tx);
+
+    let guard = CancelOnDrop(cancel);
+    let stream = futures_util::stream::unfold((rx, guard), |(mut rx, guard)| async move {
+        let event = rx.recv().await?;
+        let data = event.to_json().to_string();
+        Some((
+            Ok::<_, Infallible>(Event::default().event("mybot").data(data)),
+            (rx, guard),
+        ))
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+}
+
+pub async fn cancel_turn(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let turns = state.turns.lock().await;
+    let Some(turn) = turns.get(&id) else {
+        return Err(ApiError::not_found(format!("no turn {id}")));
+    };
+    turn.cancel.cancel();
+    Ok(Json(json!({"cancelled": true, "session": turn.session})))
+}
+
+#[derive(Deserialize)]
+pub struct ApprovalRequest {
+    pub decision: String,
+}
+
+pub async fn approve(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<ApprovalRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let decision = match body.decision.as_str() {
+        "allow_once" | "allow-once" | "allow" => Decision::AllowOnce,
+        "allow_always" | "allow-always" => Decision::AllowAlways,
+        "deny" => Decision::Deny,
+        other => return Err(ApiError::bad_request(format!("unknown decision {other}"))),
+    };
+    let reply = state.approvals.lock().await.remove(&id);
+    let Some(reply) = reply else {
+        return Err(ApiError::not_found(format!("no pending approval {id}")));
+    };
+    reply
+        .send(decision)
+        .map_err(|_| ApiError::not_found("approval is no longer waiting"))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Cancels the running turn when the client drops the event stream.
+struct CancelOnDrop(CancellationToken);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}

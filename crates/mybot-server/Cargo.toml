@@ -1,0 +1,27 @@
+[package]
+name = "mybot-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local HTTP/SSE server that exposes the mybot agent to frontends"
+
+[lib]
+name = "mybot_server"
+path = "src/lib.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+mybot-core = { path = "../mybot-core" }
+mybot-protocol = { path = "../mybot-protocol" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["net"] }
+tokio-util = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["net", "macros", "rt-multi-thread"] }

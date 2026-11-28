@@ -1716,6 +1716,7 @@ dependencies = [
  "libc",
  "mybot-core",
  "mybot-protocol",
+ "mybot-server",
  "mybot-tui",
  "predicates",
  "reqwest",
@@ -1759,6 +1760,24 @@ version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mybot-server"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "futures-util",
+ "mybot-core",
+ "mybot-protocol",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

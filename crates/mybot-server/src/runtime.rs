@@ -1,0 +1,100 @@
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
+
+use mybot_core::agent::{Agent, AgentOptions};
+use mybot_core::error::Result;
+use mybot_core::memory::MemoryStore;
+use mybot_core::permissions::{PermissionEngine, Prompter};
+use mybot_core::prompt::{self, PromptOptions};
+use mybot_core::providers::{self, Provider};
+use mybot_core::session::Session;
+use mybot_core::skills::SkillSet;
+use mybot_core::subagents::{AgentRuntime, AgentSet, AgentTool};
+use mybot_core::tools::ToolRegistry;
+
+use crate::prompter::HttpPrompter;
+use crate::state::{AppState, SessionSlot};
+
+/// Builds a session and its agent. `id` resumes an existing session; `None`
+/// starts a new one.
+pub async fn open_slot(state: &AppState, id: Option<&str>) -> Result<SessionSlot> {
+    let cwd = state.cwd.clone();
+    let config = &state.config;
+    let resolved = config.resolve(state.model.as_deref())?;
+    let provider: Arc<dyn Provider> = Arc::from(providers::build(&resolved)?);
+
+    let skills = Arc::new(SkillSet::discover(&cwd));
+    let memory = MemoryStore::load(&cwd);
+    let agents = Arc::new(AgentSet::discover(&cwd));
+    let system = prompt::build(&PromptOptions {
+        cwd: cwd.clone(),
+        system_override: None,
+        append: Vec::new(),
+        skills: skills.prompt_block(),
+        memory: memory.prompt_block(),
+        agents: agents.prompt_block(),
+    });
+
+    let mut registry = ToolRegistry::with_skills(skills.clone());
+    for tool in state.mcp.tools() {
+        registry.register(tool);
+    }
+
+    let session = match id {
+        Some(id) => Session::open(id)?,
+        None => Session::create(&cwd, &resolved.name, &resolved.model)?,
+    };
+    let session_id = session.id().to_string();
+    let messages = session.messages.clone();
+    let session = Arc::new(Mutex::new(session));
+
+    let permissions = Arc::new(PermissionEngine::with_sandbox(
+        state.permission,
+        config.permissions.sandbox,
+        cwd.clone(),
+        config.permissions.rules.clone(),
+    ));
+    let prompter = Arc::new(HttpPrompter::new(state.approvals.clone()));
+    let retry = providers::RetryPolicy::from_resolved(&resolved);
+
+    let runtime = Arc::new(AgentRuntime {
+        provider: provider.clone(),
+        permissions: permissions.clone(),
+        prompter: prompter.clone() as Arc<dyn Prompter>,
+        base_system: system.clone(),
+        cwd: cwd.clone(),
+        max_tokens: resolved.max_tokens,
+        temperature: resolved.temperature,
+        thinking_budget: resolved.thinking_budget,
+        retry,
+        skills: skills.clone(),
+        mcp: Some(state.mcp.clone()),
+        agents,
+    });
+    registry.register(Arc::new(AgentTool::new(runtime)));
+
+    let agent = Agent::new(AgentOptions {
+        provider,
+        tools: Arc::new(registry),
+        permissions,
+        prompter: prompter.clone() as Arc<dyn Prompter>,
+        system,
+        cwd,
+        max_tokens: resolved.max_tokens,
+        temperature: resolved.temperature,
+        thinking_budget: resolved.thinking_budget,
+        max_steps: None,
+        session: Some(session),
+        messages,
+        retry,
+    });
+
+    Ok(SessionSlot {
+        id: session_id,
+        provider: resolved.name.clone(),
+        model: resolved.model.clone(),
+        agent: Mutex::new(agent),
+        prompter,
+    })
+}

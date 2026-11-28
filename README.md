@@ -282,6 +282,7 @@ mybot --session <id>           # resume a specific session
 mybot init [dir]               # create AGENTS.md
 mybot version [--json]         # version, commit, target, and paths
 mybot update [--check]         # install the latest release in place
+mybot serve [--port 8787]      # local HTTP + SSE API for frontends
 ```
 
 Useful flags: `-m/--model provider/model`, `--permission ask|auto|full`,
@@ -292,6 +293,28 @@ Useful flags: `-m/--model provider/model`, `--permission ask|auto|full`,
 
 Exit codes: `0` success, `2` usage, `3` config/auth, `4` runtime, `6` timeout,
 `7` step limit, `130` cancelled.
+
+### Serving a frontend
+
+`mybot serve` binds loopback, prints a random per-launch token, and streams one
+turn per request as Server-Sent Events. Every route except `/health` needs the
+token as `Authorization: Bearer <token>`, `x-mybot-token`, or `?token=`.
+
+```bash
+mybot serve --port 8787
+curl -s -H "authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/meta
+
+POST /api/sessions                -> {id, provider, model}
+GET  /api/sessions                -> {sessions: [header]}
+GET  /api/sessions/{id}           -> {id, messages: [...]}
+POST /api/sessions/{id}/turn      -> SSE stream, body {input, images?}
+POST /api/turns/{id}/cancel       -> {cancelled}
+POST /api/approvals/{id}          -> {decision: allow_once|allow_always|deny}
+```
+
+Approvals arrive inside the turn stream as `{"type":"approval","id":…}`; the
+turn waits up to five minutes for the matching `POST`, then denies. Dropping
+the stream cancels the turn.
 
 ### TUI keys
 

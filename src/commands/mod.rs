@@ -11,6 +11,7 @@ mod mcp;
 mod memory;
 mod plugin;
 mod provider;
+mod serve;
 mod skill;
 #[cfg(feature = "tui")]
 mod tui;
@@ -28,6 +29,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Some(Command::Mcp { command }) => mcp::mcp_command(&cli, command).await,
         Some(Command::Version { json }) => version::version_command(*json),
         Some(Command::Update(args)) => update::update_command(args).await,
+        Some(Command::Serve(args)) => serve::run(&cli, args).await,
         None => tui_command(cli).await,
     }
 }

@@ -65,6 +65,7 @@ hex = { workspace = true }
 libc = { workspace = true }
 mybot-core = { path = "crates/mybot-core" }
 mybot-protocol = { path = "crates/mybot-protocol" }
+mybot-server = { path = "crates/mybot-server" }
 mybot-tui = { path = "crates/mybot-tui", optional = true }
 reqwest = { workspace = true }
 semver = { workspace = true }

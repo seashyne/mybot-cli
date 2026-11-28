@@ -95,6 +95,8 @@ pub enum Command {
     },
     /// Update mybot to a newer release
     Update(UpdateArgs),
+    /// Serve the agent over local HTTP and Server-Sent Events
+    Serve(ServeArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -173,6 +175,17 @@ pub struct UpdateArgs {
     /// Install a specific release tag, for example v0.2.0
     #[arg(long)]
     pub tag: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ServeArgs {
+    /// Address to bind; loopback by default
+    #[arg(long, default_value = "127.0.0.1")]
+    pub host: String,
+
+    /// Port to listen on
+    #[arg(long, default_value_t = 8787)]
+    pub port: u16,
 }
 
 #[derive(Debug, Args)]
