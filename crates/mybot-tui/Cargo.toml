@@ -1,0 +1,26 @@
+[package]
+name = "mybot-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ratatui frontend for mybot"
+
+[lib]
+name = "mybot_tui"
+path = "src/lib.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+chrono = { workspace = true }
+crossterm = { workspace = true }
+dirs = { workspace = true }
+ignore = { workspace = true }
+mybot-core = { path = "../mybot-core" }
+ratatui = { workspace = true }
+serde_json = { workspace = true }
+syntect = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

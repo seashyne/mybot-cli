@@ -18,12 +18,16 @@ use async_trait::async_trait;
 use crossterm::event::Event;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+// Keep the module paths the TUI already uses (`crate::config::…`,
+// `crate::agent::…`) resolving now that the crate root moved from
+// `mybot::tui` to `mybot_tui`.
+use mybot_core::{agent, config, error, memory, mcp, permissions, plugins, prompt, providers, protocol, session, skills, subagents, team, tools, version};
+
 use crate::agent::{Agent, AgentEvent, AgentOptions};
 use crate::config::{Config, PermissionMode};
 use crate::error::{AppError, Result};
 use crate::permissions::{Decision, PermissionEngine, PermissionRequest, Prompter};
-use crate::prompt::{self, PromptOptions};
-use crate::providers;
+use mybot_core::prompt::PromptOptions;
 use crate::session::Session;
 use crate::tools::ToolRegistry;
 

@@ -1707,27 +1707,22 @@ name = "mybot"
 version = "0.7.0"
 dependencies = [
  "assert_cmd",
- "async-trait",
  "axum",
- "chrono",
  "clap",
  "criterion",
- "crossterm",
  "dirs",
  "futures-util",
  "hex",
- "ignore",
  "libc",
  "mybot-core",
  "mybot-protocol",
+ "mybot-tui",
  "predicates",
- "ratatui",
  "reqwest",
  "semver",
  "serde",
  "serde_json",
  "sha2",
- "syntect",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -1764,6 +1759,24 @@ version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mybot-tui"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "crossterm",
+ "dirs",
+ "ignore",
+ "mybot-core",
+ "ratatui",
+ "serde_json",
+ "syntect",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -220,14 +220,14 @@ fn wrap_lines(lines: Vec<Line<'static>>, width: usize) -> Vec<Line<'static>> {
     out
 }
 
-pub(in crate::tui) fn normalize_thai_cells(text: &str) -> String {
+pub(crate) fn normalize_thai_cells(text: &str) -> String {
     if !text.contains('\u{0E33}') {
         return text.to_string();
     }
     text.replace('\u{0E33}', "\u{0E4D}\u{0E32}")
 }
 
-pub(in crate::tui) fn char_display_width(ch: char) -> usize {
+pub(crate) fn char_display_width(ch: char) -> usize {
     match ch {
         '\u{0E31}'
         | '\u{0E34}'..='\u{0E3A}'

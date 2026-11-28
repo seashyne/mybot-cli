@@ -4,8 +4,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
-use crate::tui::app::{App, MentionKind};
-use crate::tui::theme;
+use crate::app::{App, MentionKind};
+use crate::theme;
 
 pub(super) fn draw_permission(frame: &mut Frame, app: &App, area: Rect) {
     let Some(modal) = &app.permission else {

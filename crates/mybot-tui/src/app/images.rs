@@ -237,7 +237,7 @@ impl App {
 
         if let Some(cmd) = trimmed.strip_prefix('/') {
             let name = cmd.split_whitespace().next().unwrap_or("");
-            let needs_idle = crate::tui::commands::find(name)
+            let needs_idle = crate::commands::find(name)
                 .map(|spec| spec.idle_only)
                 .unwrap_or(true);
             if self.busy && needs_idle {

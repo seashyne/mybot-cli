@@ -6,7 +6,7 @@ use crate::tools::{ExecutionMode, resolve_path};
 impl App {
     pub(super) fn help_command(&mut self) {
         self.transcript
-            .push(Entry::Info(crate::tui::commands::help_text()));
+            .push(Entry::Info(crate::commands::help_text()));
     }
 
     pub(super) fn changelog_command(&mut self) {

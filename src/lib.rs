@@ -10,4 +10,4 @@ pub use mybot_core::{
 pub use mybot_core::error::{AppError, Result};
 
 #[cfg(feature = "tui")]
-pub mod tui;
+pub use mybot_tui as tui;

@@ -4,8 +4,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use crate::config::{EffortLevel, PermissionMode};
-use crate::tui::app::App;
-use crate::tui::theme;
+use crate::app::App;
+use crate::theme;
 
 const LOGO: [&str; 6] = [
     "███╗   ███╗██╗   ██╗██████╗  ██████╗ ████████╗",
@@ -272,7 +272,7 @@ fn fit_spans(spans: &mut Vec<Span<'static>>, max_width: usize) {
     *spans = kept;
 }
 
-pub(in crate::tui::render) fn permission_label(mode: PermissionMode) -> &'static str {
+pub(in crate::render) fn permission_label(mode: PermissionMode) -> &'static str {
     match mode {
         PermissionMode::Ask => "ask first",
         PermissionMode::Auto => "auto approve",
@@ -280,7 +280,7 @@ pub(in crate::tui::render) fn permission_label(mode: PermissionMode) -> &'static
     }
 }
 
-pub(in crate::tui::render) fn permission_style(mode: PermissionMode) -> Style {
+pub(in crate::render) fn permission_style(mode: PermissionMode) -> Style {
     match mode {
         PermissionMode::Ask => Style::default().fg(theme::TOOL),
         PermissionMode::Auto => Style::default().fg(theme::CODE),
@@ -290,7 +290,7 @@ pub(in crate::tui::render) fn permission_style(mode: PermissionMode) -> Style {
     }
 }
 
-pub(in crate::tui::render) fn short_cwd(cwd: &Path, max_chars: usize) -> String {
+pub(in crate::render) fn short_cwd(cwd: &Path, max_chars: usize) -> String {
     let text = match dirs::home_dir() {
         Some(home) if cwd == home => "~".to_string(),
         Some(home) => match cwd.strip_prefix(&home) {

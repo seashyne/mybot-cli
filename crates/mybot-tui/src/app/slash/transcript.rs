@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn find_command_adds_matching_entries_to_transcript() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.transcript.push(Entry::User("check Cargo.toml".into()));
         app.transcript
             .push(Entry::Assistant("Updated Cargo.toml dependencies".into()));

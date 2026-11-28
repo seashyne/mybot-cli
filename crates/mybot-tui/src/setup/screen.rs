@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use crate::config::Config;
 use crate::error::{AppError, Result};
 use crate::providers::presets;
-use crate::tui::theme;
+use crate::theme;
 
 use super::{Action, State, Step};
 

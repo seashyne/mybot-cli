@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn completing_mention_replaces_token_and_closes_popup() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.composer.insert_str("open @ren");
         app.mention = Some(Mention::from_items(sample_items(), 5, "ren".into()));
 
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn escape_dismisses_mention_without_clearing_composer() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.composer.insert_str("open @src");
         app.mention = Some(Mention::from_items(sample_items(), 5, "src".into()));
 

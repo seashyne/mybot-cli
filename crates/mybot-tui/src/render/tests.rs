@@ -4,7 +4,7 @@ use ratatui::text::Line;
 
 use super::{draw, transcript_lines, transcript_lines_for, wrap_lines};
 use crate::config::PermissionMode;
-use crate::tui::app::{
+use crate::app::{
     App, Entry, Mention, MentionItem, MentionKind, ModelItem, ModelPicker, Status,
 };
 

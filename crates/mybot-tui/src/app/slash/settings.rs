@@ -42,7 +42,7 @@ impl App {
             ModelPicker::with_query(&config, args)
         };
         if args.eq_ignore_ascii_case("custom") {
-            picker.custom_form = Some(crate::tui::app::picker::CustomForm::for_provider(
+            picker.custom_form = Some(crate::app::picker::CustomForm::for_provider(
                 "custom", "",
             ));
         } else {

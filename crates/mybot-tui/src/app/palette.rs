@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{App, Ctx};
-use crate::tui::commands::{self, CommandSpec};
+use crate::commands::{self, CommandSpec};
 
 #[derive(Default)]
 pub struct Palette {
@@ -125,7 +125,7 @@ impl App {
 mod tests {
     #[test]
     fn slash_text_opens_and_filters() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.composer.insert_str("/mod");
         app.sync_palette();
         assert!(app.palette.is_some());
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_space_closes_the_palette() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.composer.insert_str("/model gpt");
         app.sync_palette();
         assert!(app.palette.is_none());
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn tab_completes_the_selected_command() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.composer.insert_str("/perm");
         app.sync_palette();
         app.complete_palette();
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn filtering_resets_the_selection() {
-        let mut app = crate::tui::app::tests::test_app();
+        let mut app = crate::app::tests::test_app();
         app.composer.insert_str("/");
         app.sync_palette();
         app.move_palette(3);

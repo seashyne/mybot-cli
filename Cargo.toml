@@ -55,27 +55,22 @@ path = "src/main.rs"
 
 [features]
 default = ["tui"]
-tui = ["dep:ratatui", "dep:crossterm"]
+tui = ["dep:mybot-tui"]
 
 [dependencies]
-async-trait = { workspace = true }
-chrono = { workspace = true }
 clap = { workspace = true }
-crossterm = { workspace = true, optional = true }
 dirs = { workspace = true }
 futures-util = { workspace = true }
 hex = { workspace = true }
-ignore = { workspace = true }
 libc = { workspace = true }
 mybot-core = { path = "crates/mybot-core" }
 mybot-protocol = { path = "crates/mybot-protocol" }
-ratatui = { workspace = true, optional = true }
+mybot-tui = { path = "crates/mybot-tui", optional = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-syntect = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 

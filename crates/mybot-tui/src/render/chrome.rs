@@ -8,8 +8,8 @@ use super::welcome;
 use crate::config::EffortLevel;
 use crate::providers::catalog;
 use crate::team::MemberStatus;
-use crate::tui::app::App;
-use crate::tui::{theme, todo};
+use crate::app::App;
+use crate::{theme, todo};
 
 pub(super) fn draw_composer_hint(frame: &mut Frame, area: Rect) {
     let key = Style::default()

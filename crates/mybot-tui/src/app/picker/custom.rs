@@ -4,8 +4,8 @@ use ratatui::text::{Line, Span};
 
 use super::CUSTOM_ENTRY_LABEL;
 use crate::config::Config;
-use crate::tui::app::{App, Ctx};
-use crate::tui::theme;
+use crate::app::{App, Ctx};
+use crate::theme;
 
 #[derive(Clone, Debug)]
 pub struct CustomForm {
