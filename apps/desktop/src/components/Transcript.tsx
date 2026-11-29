@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Message, ToolCard } from "../types";
+import { countChanges, historyDiff } from "../diff";
+import { DiffView } from "./DiffView";
 
 type Item =
   | { kind: "user"; text: string }
@@ -35,6 +37,7 @@ function flatten(messages: Message[]): Item[] {
               summary: "",
               status: "done",
               content: "",
+              diff: historyDiff(block.name, block.arguments),
             },
           });
         }
@@ -139,13 +142,21 @@ function Row({ item }: { item: Item }) {
 }
 
 function ToolCardView({ card }: { card: ToolCard }) {
+  const changes = card.diff ? countChanges(card.diff) : null;
   return (
     <details className={`tool ${card.status}`} open={card.status === "error"}>
       <summary>
         <span className="tool-name">{card.name}</span>
         {card.summary ? <span className="tool-summary">{card.summary}</span> : null}
+        {changes ? (
+          <span className="diff-badge">
+            {changes.added > 0 ? <span className="added">+{changes.added}</span> : null}
+            {changes.removed > 0 ? <span className="removed">−{changes.removed}</span> : null}
+          </span>
+        ) : null}
         <span className="tool-status">{card.status}</span>
       </summary>
+      {card.diff ? <DiffView text={card.diff} /> : null}
       {card.content ? <pre>{card.content}</pre> : null}
     </details>
   );

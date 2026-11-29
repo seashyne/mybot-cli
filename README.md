@@ -316,7 +316,9 @@ GET  /api/models                  -> {providers: [{name, kind, ready, configured
 
 Approvals arrive inside the turn stream as `{"type":"approval","id":…}`; the
 turn waits up to five minutes for the matching `POST`, then denies. Dropping
-the stream cancels the turn.
+the stream cancels the turn. `tool_call` events include a `diff` preview for
+`edit`/`write`, and the approval `detail` carries the same preview, so a
+frontend can render changes without re-reading the file.
 
 `/api/models` lists the providers in `config.toml` with the models the picker
 offers, so a frontend can build a switcher without parsing the config.

@@ -279,8 +279,19 @@ fn event_to_json(event: &AgentEvent) -> Option<serde_json::Value> {
         AgentEvent::TurnStart { step } => json!({"type": "turn_start", "step": step}),
         AgentEvent::TextDelta(text) => json!({"type": "text_delta", "text": text}),
         AgentEvent::ThinkingDelta(text) => json!({"type": "thinking_delta", "text": text}),
-        AgentEvent::ToolCall { id, name, summary } => {
-            json!({"type": "tool_call", "id": id, "name": name, "summary": summary})
+        AgentEvent::ToolCall {
+            id,
+            name,
+            summary,
+            diff,
+        } => {
+            json!({
+                "type": "tool_call",
+                "id": id,
+                "name": name,
+                "summary": summary,
+                "diff": diff,
+            })
         }
         AgentEvent::ToolStart { id, name } => {
             json!({"type": "tool_start", "id": id, "name": name})

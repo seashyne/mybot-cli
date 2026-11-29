@@ -459,3 +459,56 @@ button {
   background: #2a1518;
   color: #ffb3b3;
 }
+
+.diff {
+  padding: 4px 0 8px;
+  max-height: 320px;
+  overflow: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.diff-line {
+  display: block;
+  padding: 0 10px;
+  white-space: pre;
+}
+
+.diff-line.meta {
+  color: var(--muted);
+}
+
+.diff-line.hunk {
+  color: var(--accent);
+}
+
+.diff-line.note {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.diff-line.add {
+  background: rgba(61, 220, 151, 0.12);
+  color: #a8f0cd;
+}
+
+.diff-line.del {
+  background: rgba(255, 107, 107, 0.12);
+  color: #ffbcbc;
+}
+
+.diff-badge {
+  display: flex;
+  gap: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.diff-badge .added {
+  color: var(--ok);
+}
+
+.diff-badge .removed {
+  color: var(--danger);
+}

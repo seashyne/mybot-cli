@@ -47,7 +47,7 @@ export type AgentEvent =
   | { type: "turn_start"; step: number }
   | { type: "text_delta"; text: string }
   | { type: "thinking_delta"; text: string }
-  | { type: "tool_call"; id: string; name: string; summary: string }
+  | { type: "tool_call"; id: string; name: string; summary: string; diff?: string | null }
   | { type: "tool_start"; id: string; name: string }
   | { type: "tool_end"; id: string; name: string; content: string; isError: boolean }
   | { type: "usage"; input: number; output: number }
@@ -78,4 +78,6 @@ export type ToolCard = {
   summary: string;
   status: "queued" | "running" | "done" | "error";
   content: string;
+  /// Diff preview for `edit`/`write`, when the backend sent one.
+  diff?: string;
 };

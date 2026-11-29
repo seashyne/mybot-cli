@@ -43,6 +43,9 @@ fails copying GLib schemas (`cp: … are the same file`). Add `"appimage"` to
   list from `GET /api/models`. Picking one calls `POST /api/sessions/{id}/model`,
   which swaps the provider without dropping the conversation. New sessions reuse
   the current choice.
+- `edit` and `write` tool cards show a colorized diff (`+N −M` in the collapsed
+  header) from the `diff` field on `tool_call` events; approval prompts render
+  the same preview. Reloaded sessions rebuild diffs for `edit` calls only.
 - The webview runs on `tauri://localhost`, so the loopback API is wrapped in a
   permissive CORS layer inside the shell. The bearer token is still required.
 - The working directory is the process working directory; run the app from the

@@ -16,6 +16,12 @@ and this project adheres to
   keeping its history (`409` while a turn is running). `POST /api/sessions`
   now accepts `{"model": "provider/model"}` to pin a new session. The desktop
   header shows the active model and opens a searchable menu to change it.
+- **Diff view in the desktop app** — `tool_call` events now carry a `diff`
+  preview for `edit`/`write`, so frontends can show the change without re-reading
+  a file that was already modified. The desktop renders it with added/removed
+  colors, a `+N −M` badge on the collapsed tool card, and the same view inside
+  permission prompts; stored `edit` calls rebuild their diff from the recorded
+  arguments.
 
 ## [0.8.0] - 2026-11-29
 

@@ -36,6 +36,9 @@ pub enum AgentEvent {
         id: String,
         name: String,
         summary: String,
+        /// Diff preview for `edit`/`write`, so frontends can render it without
+        /// re-reading the file after the tool has already changed it.
+        diff: Option<String>,
     },
     ToolStart {
         id: String,

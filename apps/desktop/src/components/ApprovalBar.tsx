@@ -1,4 +1,6 @@
 import type { ApprovalEvent } from "../types";
+import { looksLikeDiff } from "../diff";
+import { DiffView } from "./DiffView";
 
 type Props = {
   approval: ApprovalEvent;
@@ -11,7 +13,13 @@ export function ApprovalBar({ approval, onDecide }: Props) {
       <div className="approval-text">
         <strong>{approval.tool}</strong>
         <span>{approval.summary}</span>
-        {approval.detail ? <pre>{approval.detail}</pre> : null}
+        {approval.detail ? (
+          looksLikeDiff(approval.detail) ? (
+            <DiffView text={approval.detail} />
+          ) : (
+            <pre>{approval.detail}</pre>
+          )
+        ) : null}
       </div>
       <div className="approval-actions">
         <button onClick={() => onDecide("deny")}>Deny</button>

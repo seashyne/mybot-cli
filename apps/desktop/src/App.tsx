@@ -153,7 +153,14 @@ export default function App() {
             ...next,
             tools: [
               ...next.tools,
-              { id: event.id, name: event.name, summary: event.summary, status: "queued", content: "" },
+              {
+                id: event.id,
+                name: event.name,
+                summary: event.summary,
+                status: "queued",
+                content: "",
+                diff: event.diff ?? undefined,
+              },
             ],
           };
         case "tool_start":

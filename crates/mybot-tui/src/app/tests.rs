@@ -50,6 +50,7 @@ fn tool_lifecycle_updates_entry() {
         id: "c1".into(),
         name: "read".into(),
         summary: "read a.txt".into(),
+        diff: None,
     });
     app.handle_agent(AgentEvent::ToolStart {
         id: "c1".into(),

@@ -200,6 +200,7 @@ impl App {
                 id,
                 name,
                 summary,
+                ..
             } => {
                 self.finish_streaming();
                 self.transcript.push(Entry::Tool {

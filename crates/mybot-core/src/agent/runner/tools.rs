@@ -29,11 +29,18 @@ impl Agent {
                 })
                 .unwrap_or_else(|| invocation.name.clone());
 
+            let diff = invocation
+                .arguments
+                .as_ref()
+                .ok()
+                .and_then(|args| crate::tools::diff::preview(&invocation.name, args, &self.cwd));
+
             let _ = tx
                 .send(AgentEvent::ToolCall {
                     id: invocation.id.clone(),
                     name: invocation.name.clone(),
                     summary: summary.clone(),
+                    diff,
                 })
                 .await;
 

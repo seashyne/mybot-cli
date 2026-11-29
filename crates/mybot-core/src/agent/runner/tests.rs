@@ -262,3 +262,50 @@ async fn respects_max_steps() {
     let error = agent.run_turn("loop", &tx, &cancel).await.unwrap_err();
     assert_eq!(error.exit_code(), 7);
 }
+
+#[tokio::test]
+async fn tool_call_event_carries_the_edit_diff() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "old line\n").unwrap();
+    let args = serde_json::json!({
+        "path": "a.txt",
+        "edits": [{"oldText": "old line", "newText": "new line"}]
+    });
+    let provider = Arc::new(MockProvider::new(vec![
+        vec![
+            ProviderEvent::ToolCallStart {
+                index: 0,
+                id: "call_1".into(),
+                name: "edit".into(),
+            },
+            ProviderEvent::ToolCallArgsDelta {
+                index: 0,
+                json: args.to_string(),
+            },
+            ProviderEvent::MessageStop {
+                stop_reason: StopReason::ToolUse,
+            },
+        ],
+        vec![
+            ProviderEvent::TextDelta("done".into()),
+            ProviderEvent::MessageStop {
+                stop_reason: StopReason::EndTurn,
+            },
+        ],
+    ]));
+
+    let mut agent = agent(provider, dir.path());
+    let (tx, mut rx) = mpsc::channel(64);
+    let cancel = CancellationToken::new();
+    let _ = agent.run_turn("edit it", &tx, &cancel).await;
+
+    let mut diff = None;
+    while let Ok(event) = rx.try_recv() {
+        if let AgentEvent::ToolCall { diff: Some(text), .. } = event {
+            diff = Some(text);
+        }
+    }
+    let diff = diff.expect("tool_call carried a diff");
+    assert!(diff.contains("- old line"), "diff: {diff}");
+    assert!(diff.contains("+ new line"), "diff: {diff}");
+}
