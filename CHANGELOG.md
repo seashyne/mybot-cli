@@ -8,6 +8,44 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+Eighth release: the codebase becomes a Cargo workspace, the agent gains a local
+HTTP + SSE server, and a Tauri desktop shell runs that server in-process.
+
+### Added
+
+- **`mybot serve`** — binds loopback on `--port 8787` by default (`--host` to
+  change the address), prints a random per-launch bearer token, and accepts it
+  as `Authorization: Bearer <token>`, `x-mybot-token`, or `?token=` on every
+  route except `/health`. Routes: `GET /api/meta`, `GET|POST /api/sessions`,
+  `GET /api/sessions/{id}`, `POST /api/sessions/{id}/turn` (SSE),
+  `POST /api/turns/{id}/cancel`, and `POST /api/approvals/{id}`. Approval
+  requests arrive inside the turn stream and wait up to five minutes for the
+  matching POST before denying; dropping the stream cancels the turn.
+- **Desktop shell (`apps/desktop`)** — Tauri 2 + React + Vite app that embeds
+  `mybot-server` in-process on an ephemeral loopback port, so the bundle carries
+  no sidecar binary and needs no Node at runtime. Ships a session sidebar, a
+  transcript with tool cards and token usage, an approval bar, and a composer.
+  `npm run tauri build` produces a `.deb`; AppImage stays disabled because
+  `linuxdeploy-plugin-gtk` fails on Ubuntu 26.10.
+
+### Changed
+
+- **Cargo workspace** — the root package `mybot` (`src/cli.rs`,
+  `src/commands/`, `src/headless/`, `src/update/`) now sits beside
+  `crates/mybot-protocol`, `crates/mybot-core`, `crates/mybot-tui`, and
+  `crates/mybot-server`. The TUI is behind the default `tui` feature, and
+  `mybot-core` never depends on a frontend, so a new shell reuses the agent loop
+  without pulling in `ratatui`.
+- `mybot-server` is a non-optional dependency of the root package, so headless
+  builds also carry `axum`.
+- The 400-line rule and `tests/structure.rs` now cover `crates/`, and the README
+  documents the workspace layout and the `mybot-protocol` → `mybot-core` →
+  `{mybot-tui, mybot}` dependency direction.
+- The desktop app lives in its own Cargo workspace (`apps/desktop/src-tauri`),
+  excluded from the root workspace.
+
 ## [0.7.0] - 2026-11-27
 
 Seventh release: production agent harness upgrades — Anthropic prompt caching,
@@ -251,7 +289,8 @@ First tagged release.
 - Skills and plugins, project context loading, an installer script, an npm
   package, and a documentation site.
 
-[Unreleased]: https://github.com/seashyne/mybot-cli/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/seashyne/mybot-cli/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/seashyne/mybot-cli/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/seashyne/mybot-cli/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/seashyne/mybot-cli/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/seashyne/mybot-cli/compare/v0.4.0...v0.5.0
