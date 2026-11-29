@@ -282,17 +282,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let hooks_dir = dir.path().join(".mybot");
         std::fs::create_dir_all(&hooks_dir).unwrap();
+        // Hooks run under PowerShell on Windows, where environment variables
+        // are read as `$env:NAME` instead of `$NAME`.
+        let echo_tool = if cfg!(windows) {
+            "echo hook-saw-$env:MYBOT_HOOK_TOOL"
+        } else {
+            "echo hook-saw-$MYBOT_HOOK_TOOL"
+        };
         std::fs::write(
             hooks_dir.join("hooks.toml"),
-            r#"
+            format!(
+                r#"
 [[pre_tool_use]]
 matcher = "write"
 command = "echo 'no writes allowed' >&2; exit 2"
 
 [[post_tool_use]]
 matcher = "read"
-command = "echo hook-saw-$MYBOT_HOOK_TOOL"
-"#,
+command = "{echo_tool}"
+"#
+            ),
         )
         .unwrap();
 
