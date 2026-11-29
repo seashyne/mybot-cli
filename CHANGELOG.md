@@ -8,6 +8,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Provider/model switching in the desktop app** — `GET /api/models` lists every
+  provider in `config.toml` with the models the picker offers, and
+  `POST /api/sessions/{id}/model` swaps the provider of a live session while
+  keeping its history (`409` while a turn is running). `POST /api/sessions`
+  now accepts `{"model": "provider/model"}` to pin a new session. The desktop
+  header shows the active model and opens a searchable menu to change it.
+
 ## [0.8.0] - 2026-11-29
 
 Eighth release: the codebase becomes a Cargo workspace, the agent gains a local

@@ -1,9 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalEvent, Message, SessionHeader, StreamEvent, ToolCard } from "./types";
-import { answerApproval, createSession, listSessions, sendTurn, sessionMessages } from "./api";
+import type {
+  ApprovalEvent,
+  Message,
+  ModelChoice,
+  ProviderModels,
+  SessionHeader,
+  StreamEvent,
+  ToolCard,
+} from "./types";
+import {
+  answerApproval,
+  createSession,
+  listModels,
+  listSessions,
+  sendTurn,
+  sessionMessages,
+  switchModel,
+} from "./api";
 import { Transcript } from "./components/Transcript";
 import { Composer } from "./components/Composer";
 import { ApprovalBar } from "./components/ApprovalBar";
+import { ModelMenu } from "./components/ModelMenu";
 
 type Live = {
   text: string;
@@ -22,6 +39,10 @@ export default function App() {
   const [approval, setApproval] = useState<ApprovalEvent | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [providers, setProviders] = useState<ProviderModels[]>([]);
+  const [choice, setChoice] = useState<ModelChoice | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const initialized = useRef(false);
 
@@ -29,7 +50,16 @@ export default function App() {
     if (initialized.current) return;
     initialized.current = true;
     void refresh();
+    void loadModels();
   }, []);
+
+  async function loadModels() {
+    try {
+      setProviders(await listModels());
+    } catch (problem) {
+      setError(String(problem));
+    }
+  }
 
   async function refresh() {
     try {
@@ -49,9 +79,11 @@ export default function App() {
     setActive(id);
     setLive(null);
     setApproval(null);
+    setMenuOpen(false);
     try {
       const body = await sessionMessages(id);
       setMessages(body.messages);
+      setChoice({ provider: body.provider, model: body.model });
     } catch (problem) {
       setError(String(problem));
     }
@@ -59,16 +91,48 @@ export default function App() {
 
   async function start() {
     try {
-      const created = await createSession();
+      const pinned = choice ? `${choice.provider}/${choice.model}` : undefined;
+      const created = await createSession(pinned);
       setSessions((current) => [
-        { id: created.id, cwd: "", provider: "", model: "", created_at: new Date().toISOString() },
+        {
+          id: created.id,
+          cwd: "",
+          provider: created.provider,
+          model: created.model,
+          created_at: new Date().toISOString(),
+        },
         ...current,
       ]);
       setActive(created.id);
       setMessages([]);
       setLive(null);
+      setChoice({ provider: created.provider, model: created.model });
     } catch (problem) {
       setError(String(problem));
+    }
+  }
+
+  async function pickModel(next: ModelChoice) {
+    setMenuOpen(false);
+    if (!active) {
+      setChoice(next);
+      return;
+    }
+    setSwitching(true);
+    try {
+      const applied = await switchModel(active, `${next.provider}/${next.model}`);
+      setChoice(applied);
+      setSessions((current) =>
+        current.map((session) =>
+          session.id === active
+            ? { ...session, provider: applied.provider, model: applied.model }
+            : session,
+        ),
+      );
+    } catch (problem) {
+      setError(String(problem));
+    } finally {
+      setSwitching(false);
     }
   }
 
@@ -188,13 +252,36 @@ export default function App() {
 
       <main className="main">
         <header className="header">
-          <span>{title}</span>
+          <div className="header-left">
+            <span>{title}</span>
+            <button
+              className="model-button"
+              disabled={switching}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {switching
+                ? "switching…"
+                : choice
+                  ? `${choice.provider}/${choice.model}`
+                  : "model"}
+            </button>
+          </div>
           {live?.usage ? (
             <span className="usage">
               {live.usage.input} in / {live.usage.output} out
             </span>
           ) : null}
         </header>
+
+        {menuOpen ? (
+          <ModelMenu
+            providers={providers}
+            current={choice}
+            busy={switching}
+            onPick={(next) => void pickModel(next)}
+            onClose={() => setMenuOpen(false)}
+          />
+        ) : null}
 
         <Transcript messages={messages} live={live} />
 

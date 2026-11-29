@@ -29,6 +29,20 @@ export type SessionHeader = {
   created_at: string;
 };
 
+/// One provider from `GET /api/models` and the models it offers.
+export type ProviderModels = {
+  name: string;
+  kind: string;
+  ready: boolean;
+  configured_model: string;
+  models: string[];
+};
+
+export type ModelChoice = {
+  provider: string;
+  model: string;
+};
+
 export type AgentEvent =
   | { type: "turn_start"; step: number }
   | { type: "text_delta"; text: string }

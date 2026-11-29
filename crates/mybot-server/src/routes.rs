@@ -40,6 +40,13 @@ impl ApiError {
             message: message.into(),
         }
     }
+
+    fn conflict(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::CONFLICT,
+            message: message.into(),
+        }
+    }
 }
 
 impl From<AppError> for ApiError {
@@ -80,14 +87,76 @@ pub async fn list_sessions() -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({ "sessions": headers })))
 }
 
+pub async fn list_models(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(crate::models::list(&state.config))
+}
+
+#[derive(Deserialize, Default)]
+pub struct CreateSession {
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
 pub async fn create_session(
     State(state): State<Arc<AppState>>,
+    body: Option<Json<CreateSession>>,
 ) -> Result<Json<Value>, ApiError> {
-    let slot = state.create_session().await?;
+    let model = body.and_then(|Json(body)| body.model);
+    let slot = state.create_session(model.as_deref()).await?;
+    let choice = slot.choice.lock().await;
     Ok(Json(json!({
         "id": slot.id,
-        "provider": slot.provider,
-        "model": slot.model,
+        "provider": choice.provider,
+        "model": choice.model,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct ModelRequest {
+    /// `provider/model`, or a bare model id for the current provider.
+    pub model: String,
+}
+
+/// Switch the provider and model of a loaded session without losing history.
+pub async fn set_model(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<ModelRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if body.model.trim().is_empty() {
+        return Err(ApiError::bad_request("model is required"));
+    }
+    let slot = state.slot(&id).await?;
+    let running = state
+        .turns
+        .lock()
+        .await
+        .values()
+        .any(|turn| turn.session == slot.id);
+    if running {
+        return Err(ApiError::conflict(
+            "a turn is running; cancel it before switching models",
+        ));
+    }
+    let resolved = state.config.resolve(Some(body.model.trim()))?;
+    let provider: Arc<dyn mybot_core::providers::Provider> =
+        Arc::from(mybot_core::providers::build(&resolved).map_err(AppError::from)?);
+    let swap = mybot_core::agent::ProviderSwap {
+        provider,
+        max_tokens: resolved.max_tokens,
+        temperature: resolved.temperature,
+        thinking_budget: resolved.thinking_budget,
+        retry: mybot_core::providers::RetryPolicy::from_resolved(&resolved),
+    };
+    slot.agent.lock().await.set_provider(swap);
+    {
+        let mut choice = slot.choice.lock().await;
+        choice.provider = resolved.name.clone();
+        choice.model = resolved.model.clone();
+    }
+    Ok(Json(json!({
+        "provider": resolved.name,
+        "model": resolved.model,
     })))
 }
 
@@ -97,10 +166,11 @@ pub async fn get_session(
 ) -> Result<Json<Value>, ApiError> {
     if let Some(slot) = state.sessions.lock().await.get(&id) {
         let agent = slot.agent.lock().await;
+        let choice = slot.choice.lock().await;
         return Ok(Json(json!({
             "id": slot.id,
-            "provider": slot.provider,
-            "model": slot.model,
+            "provider": choice.provider,
+            "model": choice.model,
             "messages": agent.messages(),
         })));
     }

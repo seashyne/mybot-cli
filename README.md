@@ -304,17 +304,25 @@ token as `Authorization: Bearer <token>`, `x-mybot-token`, or `?token=`.
 mybot serve --port 8787
 curl -s -H "authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/meta
 
-POST /api/sessions                -> {id, provider, model}
+POST /api/sessions                -> {id, provider, model}, body {model?}
 GET  /api/sessions                -> {sessions: [header]}
-GET  /api/sessions/{id}           -> {id, messages: [...]}
+GET  /api/sessions/{id}           -> {id, provider, model, messages: [...]}
+POST /api/sessions/{id}/model     -> {provider, model}, body {model}
 POST /api/sessions/{id}/turn      -> SSE stream, body {input, images?}
 POST /api/turns/{id}/cancel       -> {cancelled}
 POST /api/approvals/{id}          -> {decision: allow_once|allow_always|deny}
+GET  /api/models                  -> {providers: [{name, kind, ready, configured_model, models}]}
 ```
 
 Approvals arrive inside the turn stream as `{"type":"approval","id":…}`; the
 turn waits up to five minutes for the matching `POST`, then denies. Dropping
 the stream cancels the turn.
+
+`/api/models` lists the providers in `config.toml` with the models the picker
+offers, so a frontend can build a switcher without parsing the config.
+`POST /api/sessions` accepts `provider/model` to pin a new session, and
+`POST /api/sessions/{id}/model` swaps the provider of a live session while
+keeping its history; switching is rejected with `409` while a turn is running.
 
 ### TUI keys
 

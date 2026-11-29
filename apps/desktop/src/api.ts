@@ -1,5 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Bootstrap, Message, SessionHeader, StreamEvent } from "./types";
+import type {
+  Bootstrap,
+  Message,
+  ModelChoice,
+  ProviderModels,
+  SessionHeader,
+  StreamEvent,
+} from "./types";
 
 let boot: Bootstrap | null = null;
 
@@ -42,12 +49,35 @@ export async function listSessions(): Promise<SessionHeader[]> {
   return body.sessions;
 }
 
-export async function createSession(): Promise<{ id: string }> {
-  return request<{ id: string }>("/api/sessions", { method: "POST" });
+export async function createSession(
+  model?: string,
+): Promise<{ id: string; provider: string; model: string }> {
+  return request("/api/sessions", {
+    method: "POST",
+    body: JSON.stringify(model ? { model } : {}),
+  });
 }
 
-export async function sessionMessages(id: string): Promise<{ messages: Message[] }> {
-  return request<{ messages: Message[] }>(`/api/sessions/${id}`);
+/// Providers and models a frontend may switch to.
+export async function listModels(): Promise<ProviderModels[]> {
+  const body = await request<{ providers: ProviderModels[] }>("/api/models");
+  return body.providers;
+}
+
+/// Switches the provider/model of a session without dropping its history.
+export async function switchModel(session: string, model: string): Promise<ModelChoice> {
+  return request<ModelChoice>(`/api/sessions/${session}/model`, {
+    method: "POST",
+    body: JSON.stringify({ model }),
+  });
+}
+
+export async function sessionMessages(
+  id: string,
+): Promise<{ provider: string; model: string; messages: Message[] }> {
+  return request<{ provider: string; model: string; messages: Message[] }>(
+    `/api/sessions/${id}`,
+  );
 }
 
 export async function answerApproval(id: string, decision: string): Promise<void> {

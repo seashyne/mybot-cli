@@ -14,14 +14,18 @@ use mybot_core::subagents::{AgentRuntime, AgentSet, AgentTool};
 use mybot_core::tools::ToolRegistry;
 
 use crate::prompter::HttpPrompter;
-use crate::state::{AppState, SessionSlot};
+use crate::state::{AppState, Choice, SessionSlot};
 
 /// Builds a session and its agent. `id` resumes an existing session; `None`
-/// starts a new one.
-pub async fn open_slot(state: &AppState, id: Option<&str>) -> Result<SessionSlot> {
+/// starts a new one. `model` overrides the launch default for a new session.
+pub async fn open_slot(
+    state: &AppState,
+    id: Option<&str>,
+    model: Option<&str>,
+) -> Result<SessionSlot> {
     let cwd = state.cwd.clone();
     let config = &state.config;
-    let resolved = config.resolve(state.model.as_deref())?;
+    let resolved = config.resolve(model.or(state.model.as_deref()))?;
     let provider: Arc<dyn Provider> = Arc::from(providers::build(&resolved)?);
 
     let skills = Arc::new(SkillSet::discover(&cwd));
@@ -92,8 +96,10 @@ pub async fn open_slot(state: &AppState, id: Option<&str>) -> Result<SessionSlot
 
     Ok(SessionSlot {
         id: session_id,
-        provider: resolved.name.clone(),
-        model: resolved.model.clone(),
+        choice: Mutex::new(Choice {
+            provider: resolved.name.clone(),
+            model: resolved.model.clone(),
+        }),
         agent: Mutex::new(agent),
         prompter,
     })

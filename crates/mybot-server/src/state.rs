@@ -13,12 +13,18 @@ use mybot_core::mcp::McpManager;
 
 use crate::prompter::{HttpPrompter, Pending};
 
+/// The provider/model a session is currently talking to. It can change between
+/// turns through `POST /api/sessions/{id}/model`.
+pub struct Choice {
+    pub provider: String,
+    pub model: String,
+}
+
 /// One session, loaded on first use and kept for the life of the process so
 /// conversation state survives between HTTP turns.
 pub struct SessionSlot {
     pub id: String,
-    pub provider: String,
-    pub model: String,
+    pub choice: Mutex<Choice>,
     pub agent: Mutex<Agent>,
     pub prompter: Arc<HttpPrompter>,
 }
@@ -71,7 +77,7 @@ impl AppState {
         if let Some(slot) = self.sessions.lock().await.get(id) {
             return Ok(slot.clone());
         }
-        let slot = crate::runtime::open_slot(self, Some(id)).await?;
+        let slot = crate::runtime::open_slot(self, Some(id), None).await?;
         let slot = Arc::new(slot);
         self.sessions
             .lock()
@@ -80,8 +86,9 @@ impl AppState {
         Ok(slot)
     }
 
-    pub async fn create_session(&self) -> Result<Arc<SessionSlot>> {
-        let slot = Arc::new(crate::runtime::open_slot(self, None).await?);
+    /// Start a new session, optionally pinned to `provider/model`.
+    pub async fn create_session(&self, model: Option<&str>) -> Result<Arc<SessionSlot>> {
+        let slot = Arc::new(crate::runtime::open_slot(self, None, model).await?);
         self.sessions
             .lock()
             .await

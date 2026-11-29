@@ -4,6 +4,7 @@
 //! streams one turn as Server-Sent Events. Approvals are delivered inside the
 //! same stream and answered out of band with `POST /api/approvals/{id}`.
 
+mod models;
 mod prompter;
 mod routes;
 mod runtime;
@@ -65,11 +66,13 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(routes::health))
         .route("/api/meta", get(routes::meta))
+        .route("/api/models", get(routes::list_models))
         .route(
             "/api/sessions",
             get(routes::list_sessions).post(routes::create_session),
         )
         .route("/api/sessions/{id}", get(routes::get_session))
+        .route("/api/sessions/{id}/model", post(routes::set_model))
         .route("/api/sessions/{id}/turn", post(routes::start_turn))
         .route("/api/turns/{id}/cancel", post(routes::cancel_turn))
         .route("/api/approvals/{id}", post(routes::approve))

@@ -120,4 +120,74 @@ async fn streams_a_turn_over_sse() {
         .unwrap();
     let body: serde_json::Value = listed.json().await.unwrap();
     assert_eq!(body["sessions"].as_array().unwrap().len(), 1);
+
+    // The model catalogue lists configured providers so a frontend can offer
+    // a switcher without reading config.toml.
+    let models = client
+        .get(format!("{base}/api/models"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(models.status(), 200);
+    let body: serde_json::Value = models.json().await.unwrap();
+    let providers = body["providers"].as_array().unwrap();
+    let local = providers
+        .iter()
+        .find(|entry| entry["name"] == "local")
+        .expect("local provider is listed");
+    assert_eq!(local["ready"], true);
+    assert_eq!(local["configured_model"], "local-model");
+    let names: Vec<&str> = local["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    assert!(names.contains(&"local-model"), "models: {names:?}");
+
+    // Switching models keeps the conversation and updates the reported model.
+    let switched = client
+        .post(format!("{base}/api/sessions/{id}/model"))
+        .bearer_auth(&token)
+        .json(&json!({"model": "local/local-model"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(switched.status(), 200);
+    let body: serde_json::Value = switched.json().await.unwrap();
+    assert_eq!(body["provider"], "local");
+    assert_eq!(body["model"], "local-model");
+
+    let unknown = client
+        .post(format!("{base}/api/sessions/{id}/model"))
+        .bearer_auth(&token)
+        .json(&json!({"model": "nope/whatever"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), 400);
+
+    let stored = client
+        .get(format!("{base}/api/sessions/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let body: serde_json::Value = stored.json().await.unwrap();
+    assert_eq!(body["model"], "local-model");
+    assert!(body["messages"].as_array().unwrap().len() >= 2);
+
+    // A new session can be pinned to a provider/model from the start.
+    let created = client
+        .post(format!("{base}/api/sessions"))
+        .bearer_auth(&token)
+        .json(&json!({"model": "local/local-model"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 200);
+    let body: serde_json::Value = created.json().await.unwrap();
+    assert_eq!(body["provider"], "local");
+    assert_eq!(body["model"], "local-model");
 }
