@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-29
+
+Ninth release: the desktop app can switch provider/model mid-conversation and
+renders diffs for `edit` and `write` tool calls.
+
 ### Added
 
 - **Provider/model switching in the desktop app** — `GET /api/models` lists every
@@ -304,7 +309,8 @@ First tagged release.
 - Skills and plugins, project context loading, an installer script, an npm
   package, and a documentation site.
 
-[Unreleased]: https://github.com/seashyne/mybot-cli/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/seashyne/mybot-cli/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/seashyne/mybot-cli/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/seashyne/mybot-cli/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/seashyne/mybot-cli/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/seashyne/mybot-cli/compare/v0.5.0...v0.6.0
