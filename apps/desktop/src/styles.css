@@ -512,3 +512,64 @@ button {
 .diff-badge .removed {
   color: var(--danger);
 }
+
+.todos {
+  margin: 0 18px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.todos header {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+
+.todos ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.todos li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+.todos li.completed .todo-content {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.todos li.in_progress .todo-content {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.todo-marker {
+  width: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+}
+
+.todo-content {
+  flex: 1;
+}
+
+.todo-priority {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.todos footer {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 4px;
+}

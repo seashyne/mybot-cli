@@ -1,4 +1,5 @@
 pub mod background;
+pub mod backlog;
 pub mod bash;
 pub mod checkpoint;
 pub mod diff;
@@ -145,6 +146,7 @@ impl ToolRegistry {
         registry.register(Arc::new(glob::GlobTool));
         registry.register(Arc::new(grep::GrepTool));
         registry.register(Arc::new(todo::TodoWriteTool));
+        registry.register(Arc::new(backlog::BacklogTool::new()));
         registry.register(Arc::new(memory::MemoryTool::new()));
         registry.register(Arc::new(web::WebFetchTool));
         let bg = background::BackgroundManager::new();

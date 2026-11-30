@@ -4,6 +4,7 @@ use axum::routing::{get, post};
 use serde_json::json;
 
 use mybot_core::config::PermissionMode;
+use mybot_core::tools::TodoItem;
 
 const SSE_BODY: &str = concat!(
     "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello from local model\"},\"finish_reason\":null}]}\n\n",
@@ -177,6 +178,7 @@ async fn streams_a_turn_over_sse() {
     let body: serde_json::Value = stored.json().await.unwrap();
     assert_eq!(body["model"], "local-model");
     assert!(body["messages"].as_array().unwrap().len() >= 2);
+    assert!(body["todos"].as_array().unwrap().is_empty());
 
     // A new session can be pinned to a provider/model from the start.
     let created = client
@@ -190,4 +192,36 @@ async fn streams_a_turn_over_sse() {
     let body: serde_json::Value = created.json().await.unwrap();
     assert_eq!(body["provider"], "local");
     assert_eq!(body["model"], "local-model");
+
+    // A session that is not loaded in the server still replays its todos.
+    let cwd = std::env::current_dir().unwrap();
+    let mut extra = mybot_core::session::Session::create(&cwd, "local", "local-model").unwrap();
+    extra
+        .append_todos(&[
+            TodoItem {
+                content: "finish the parser".into(),
+                status: "in_progress".into(),
+                priority: "high".into(),
+            },
+            TodoItem {
+                content: "write docs".into(),
+                status: "pending".into(),
+                priority: "low".into(),
+            },
+        ])
+        .unwrap();
+    let extra_id = extra.id().to_string();
+
+    let stored = client
+        .get(format!("{base}/api/sessions/{extra_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stored.status(), 200);
+    let body: serde_json::Value = stored.json().await.unwrap();
+    let todos = body["todos"].as_array().unwrap();
+    assert_eq!(todos.len(), 2);
+    assert_eq!(todos[0]["content"], "finish the parser");
+    assert_eq!(todos[0]["status"], "in_progress");
 }

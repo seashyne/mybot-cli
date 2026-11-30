@@ -3,6 +3,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use mybot_core::agent::{Agent, AgentOptions};
+use mybot_core::backlog::BacklogStore;
 use mybot_core::error::Result;
 use mybot_core::memory::MemoryStore;
 use mybot_core::permissions::{PermissionEngine, Prompter};
@@ -30,6 +31,7 @@ pub async fn open_slot(
 
     let skills = Arc::new(SkillSet::discover(&cwd));
     let memory = MemoryStore::load(&cwd);
+    let backlog = BacklogStore::load(&cwd);
     let agents = Arc::new(AgentSet::discover(&cwd));
     let system = prompt::build(&PromptOptions {
         cwd: cwd.clone(),
@@ -37,6 +39,7 @@ pub async fn open_slot(
         append: Vec::new(),
         skills: skills.prompt_block(),
         memory: memory.prompt_block(),
+        backlog: backlog.prompt_block(),
         agents: agents.prompt_block(),
     });
 
@@ -51,6 +54,7 @@ pub async fn open_slot(
     };
     let session_id = session.id().to_string();
     let messages = session.messages.clone();
+    let initial_todos = session.todos.clone();
     let session = Arc::new(Mutex::new(session));
 
     let permissions = Arc::new(PermissionEngine::with_sandbox(
@@ -91,6 +95,7 @@ pub async fn open_slot(
         max_steps: None,
         session: Some(session),
         messages,
+        initial_todos,
         retry,
     });
 

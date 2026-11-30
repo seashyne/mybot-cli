@@ -36,6 +36,8 @@ pub struct AgentOptions {
     pub max_steps: Option<usize>,
     pub session: Option<Arc<Mutex<Session>>>,
     pub messages: Vec<Message>,
+    /// Restored todo list when a session is resumed.
+    pub initial_todos: Vec<TodoItem>,
     pub retry: RetryPolicy,
 }
 
@@ -70,7 +72,8 @@ pub struct Agent {
 impl Agent {
     pub fn new(options: AgentOptions) -> Self {
         let hooks = Arc::new(crate::hooks::HookSet::load(&options.cwd));
-        Self {
+        let initial_todos = options.initial_todos;
+        let mut agent = Self {
             provider: options.provider,
             tools: options.tools,
             permissions: options.permissions,
@@ -83,11 +86,13 @@ impl Agent {
             max_steps: options.max_steps,
             session: options.session,
             messages: options.messages,
-            todos: Arc::new(Mutex::new(Vec::new())),
+            todos: Arc::new(Mutex::new(initial_todos.clone())),
             checkpoints: CheckpointStore::new(),
             hooks,
             retry: options.retry,
-        }
+        };
+        agent.set_todos_system(&initial_todos);
+        agent
     }
 
     pub fn messages(&self) -> &[Message] {
@@ -108,6 +113,14 @@ impl Agent {
 
     pub fn todos(&self) -> Arc<Mutex<Vec<TodoItem>>> {
         self.todos.clone()
+    }
+
+    /// Replace the system prompt, e.g. after the project backlog changed. The
+    /// live `<todos>` section is re-applied on top of the new prompt.
+    pub async fn set_system(&mut self, system: Vec<String>) {
+        self.system = system;
+        let todos = self.todos.lock().await.clone();
+        self.set_todos_system(&todos);
     }
 
     pub fn checkpoints(&self) -> CheckpointStore {
@@ -328,15 +341,45 @@ impl Agent {
         self.reset_with(session, Vec::new()).await;
     }
 
-    /// Replace the conversation with a loaded session's history.
+    /// Replace the conversation with a loaded session's history and todos.
     pub async fn reset_with(
         &mut self,
         session: Option<Arc<Mutex<Session>>>,
         messages: Vec<Message>,
     ) {
+        let todos = match &session {
+            Some(session) => session.lock().await.todos.clone(),
+            None => Vec::new(),
+        };
         self.messages = messages;
         self.session = session;
-        self.todos.lock().await.clear();
+        *self.todos.lock().await = todos.clone();
+        self.set_todos_system(&todos);
+    }
+
+    /// Keep a `<todos>` system section in sync with the live todo list, so a
+    /// resumed or compacted session still knows which item is in progress.
+    fn set_todos_system(&mut self, todos: &[TodoItem]) {
+        self.system.retain(|part| !part.trim_start().starts_with("<todos>"));
+        if todos.is_empty() {
+            return;
+        }
+        let mut block = String::from(
+            "<todos>\nCurrent session todo list, restored from the ledger. Continue from the in-progress item and update the list with `todowrite`.\n",
+        );
+        for todo in todos {
+            let marker = match todo.status.as_str() {
+                "completed" => "x",
+                "in_progress" => "~",
+                _ => " ",
+            };
+            block.push_str(&format!(
+                "- [{marker}] {} ({})\n",
+                todo.content, todo.priority
+            ));
+        }
+        block.push_str("</todos>");
+        self.system.push(block);
     }
 
     async fn record(&mut self, message: Message) {

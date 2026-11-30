@@ -167,11 +167,14 @@ pub async fn get_session(
     if let Some(slot) = state.sessions.lock().await.get(&id) {
         let agent = slot.agent.lock().await;
         let choice = slot.choice.lock().await;
+        let todos = agent.todos();
+        let todos = todos.lock().await.clone();
         return Ok(Json(json!({
             "id": slot.id,
             "provider": choice.provider,
             "model": choice.model,
             "messages": agent.messages(),
+            "todos": todos,
         })));
     }
     let session = Session::open(&id).map_err(|_| ApiError::not_found(format!("no session {id}")))?;
@@ -180,6 +183,7 @@ pub async fn get_session(
         "provider": session.header.provider,
         "model": session.header.model,
         "messages": session.messages,
+        "todos": session.todos,
     })))
 }
 

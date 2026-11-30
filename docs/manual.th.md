@@ -494,6 +494,7 @@ mybot provider remove local
 | `/agents` | แสดง sub-agent definitions |
 | `/memory` | แสดงรายการบันทึก; `/memory show <name>`, `/memory delete <name>` |
 | `/remember <text>` | บันทึกโน้ตโปรเจกต์อย่างเร็ว |
+| `/tasks` หรือ `/backlog` | ดู/เพิ่ม/มาร์กงานใน backlog ของโปรเจกต์ (`add`, `start`, `done`, `reopen`, `rm`, `clear`) |
 | `/mcp` | แสดง MCP servers และ tools ที่เชื่อมได้ |
 | `/team` | แสดงกระดานงานและสมาชิกในทีม |
 | `/init` | สร้าง `AGENTS.md` ในโฟลเดอร์ปัจจุบัน |
@@ -588,6 +589,28 @@ mybot เก็บบันทึกระยะยาวแยกตามโ�
 
 ข้อควรระวัง: อย่าเก็บ API key, token, รหัสผ่าน หรือข้อมูลส่วนตัวลงใน memory
 เพราะเนื้อหาจะถูกส่งให้โมเดลทุกครั้งที่เริ่ม session
+
+### Todo ต่อ session และ backlog ข้าม session
+
+ทุกครั้งที่โมเดลเรียก `todowrite` รายการจะถูกเขียนลง session ledger เป็น entry
+`todos` ทำให้ `mybot -c`, `/resume <id>` และแอป Desktop ได้รายการเดิมคืนมา
+แสดงในแผง todo และโมเดลได้ `<todos>` ใน system prompt เพื่อทำงานต่อจากข้อที่ค้าง
+
+งานค้างระดับโปรเจกต์เก็บถาวรที่
+`~/.mybot/memory/<project>-<hash>/tasks.json` และถูกใส่ใน system prompt เป็น
+`<backlog>` ตั้งแต่เปิดแชตใหม่ (ไม่ต้อง `-c`) โมเดลอัปเดตผ่าน tool `backlog`
+ส่วนผู้ใช้จัดการใน TUI:
+
+```
+/tasks                  # งานที่ยังเปิดอยู่
+/tasks all              # รวมงานที่เสร็จแล้ว
+/tasks add [high|low] <ข้อความ>
+/tasks start <id>       # กำลังทำ
+/tasks done <id>        # เสร็จแล้ว
+/tasks reopen <id>      # กลับไป pending
+/tasks rm <id>          # ลบ
+/tasks clear            # ลบงานที่เสร็จแล้วทั้งหมด
+```
 
 ---
 

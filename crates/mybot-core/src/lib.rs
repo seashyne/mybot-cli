@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod backlog;
 pub mod compact;
 pub mod config;
 pub mod error;

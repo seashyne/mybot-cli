@@ -6,6 +6,7 @@ import type {
   ProviderModels,
   SessionHeader,
   StreamEvent,
+  TodoItem,
 } from "./types";
 
 let boot: Bootstrap | null = null;
@@ -74,10 +75,13 @@ export async function switchModel(session: string, model: string): Promise<Model
 
 export async function sessionMessages(
   id: string,
-): Promise<{ provider: string; model: string; messages: Message[] }> {
-  return request<{ provider: string; model: string; messages: Message[] }>(
-    `/api/sessions/${id}`,
-  );
+): Promise<{ provider: string; model: string; messages: Message[]; todos: TodoItem[] }> {
+  return request<{
+    provider: string;
+    model: string;
+    messages: Message[];
+    todos: TodoItem[];
+  }>(`/api/sessions/${id}`);
 }
 
 export async function answerApproval(id: string, decision: string): Promise<void> {

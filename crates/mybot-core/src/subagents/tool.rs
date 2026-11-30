@@ -152,6 +152,7 @@ impl Tool for AgentTool {
             max_steps: Some(MAX_STEPS),
             session: None,
             messages: Vec::new(),
+            initial_todos: Vec::new(),
             retry: self.runtime.retry,
         });
 

@@ -91,6 +91,46 @@ pub(super) fn lines(app: &App, width: usize) -> Vec<Line<'static>> {
     for item in crate::version::latest_changelog_highlights(3) {
         out.push(tip_row(&margin, inner_w, &item, true));
     }
+
+    let open: Vec<_> = app
+        .backlog
+        .iter()
+        .filter(|item| item.status != "completed")
+        .collect();
+    if !open.is_empty() {
+        out.push(Line::from(Span::styled(
+            format!("{margin}├{}┤", "─".repeat(inner_w)),
+            Style::default().fg(theme::BORDER),
+        )));
+        out.push(card_row(
+            &margin,
+            inner_w,
+            vec![
+                Span::raw("  "),
+                Span::styled(
+                    format!("Backlog · {} open", open.len()),
+                    Style::default().fg(theme::USER).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" · ", Style::default().fg(theme::DIM)),
+                Span::styled(
+                    "/tasks",
+                    Style::default()
+                        .fg(theme::ASSISTANT)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" to manage", Style::default().fg(theme::DIM)),
+            ],
+        ));
+        for item in open.iter().take(3) {
+            out.push(tip_row(
+                &margin,
+                inner_w,
+                &format!("[{}] {}", item.id, item.content),
+                false,
+            ));
+        }
+    }
+
     out.push(Line::from(Span::styled(
         format!("{margin}╰{}╯", "─".repeat(inner_w)),
         Style::default().fg(theme::BORDER),
@@ -132,6 +172,20 @@ fn append_compact(out: &mut Vec<Line<'static>>, app: &App, width: usize) {
         "  /model · /effort · /changelog · Esc cancels",
         Style::default().fg(theme::DIM),
     )));
+    let open = app
+        .backlog
+        .iter()
+        .filter(|item| item.status != "completed")
+        .count();
+    if open > 0 {
+        out.push(Line::from(Span::styled(
+            truncate(
+                &format!("  {open} open project task(s) · /tasks"),
+                width,
+            ),
+            Style::default().fg(theme::TOOL),
+        )));
+    }
 }
 
 fn top_border(margin: &str, inner_w: usize, busy: bool) -> Line<'static> {

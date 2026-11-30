@@ -29,6 +29,7 @@ fn agent(provider: Arc<dyn Provider>, dir: &std::path::Path) -> Agent {
         max_steps: None,
         session: None,
         messages: Vec::new(),
+        initial_todos: Vec::new(),
         retry: RetryPolicy::default(),
     })
 }
@@ -308,4 +309,85 @@ async fn tool_call_event_carries_the_edit_diff() {
     let diff = diff.expect("tool_call carried a diff");
     assert!(diff.contains("- old line"), "diff: {diff}");
     assert!(diff.contains("+ new line"), "diff: {diff}");
+}
+
+#[tokio::test]
+async fn todowrite_persists_todos_and_updates_the_system_prompt() {
+    use crate::session::SessionHeader;
+    use tokio::sync::Mutex;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.jsonl");
+    let session = Arc::new(Mutex::new(crate::session::Session {
+        header: SessionHeader {
+            v: 1,
+            id: "t1".into(),
+            cwd: dir.path().to_string_lossy().to_string(),
+            provider: "mock".into(),
+            model: "mock-model".into(),
+            created_at: chrono::Utc::now(),
+        },
+        messages: Vec::new(),
+        todos: Vec::new(),
+        path: path.clone(),
+    }));
+
+    let provider = Arc::new(MockProvider::new(vec![
+        vec![
+            ProviderEvent::ToolCallStart {
+                index: 0,
+                id: "call_todo".into(),
+                name: "todowrite".into(),
+            },
+            ProviderEvent::ToolCallArgsDelta {
+                index: 0,
+                json: r#"{"todos":[{"content":"write the parser","status":"in_progress","priority":"high"}]}"#
+                    .into(),
+            },
+            ProviderEvent::MessageStop {
+                stop_reason: StopReason::ToolUse,
+            },
+        ],
+        vec![
+            ProviderEvent::TextDelta("working".into()),
+            ProviderEvent::MessageStop {
+                stop_reason: StopReason::EndTurn,
+            },
+        ],
+    ]));
+
+    let mut agent = Agent::new(AgentOptions {
+        provider,
+        tools: Arc::new(ToolRegistry::with_defaults()),
+        permissions: Arc::new(PermissionEngine::new(
+            PermissionMode::Auto,
+            dir.path().to_path_buf(),
+            Vec::new(),
+        )),
+        prompter: Arc::new(DenyPrompter),
+        system: vec!["test".into()],
+        cwd: dir.path().to_path_buf(),
+        max_tokens: 100,
+        temperature: None,
+        thinking_budget: None,
+        max_steps: None,
+        session: Some(session.clone()),
+        messages: Vec::new(),
+        initial_todos: Vec::new(),
+        retry: RetryPolicy::default(),
+    });
+
+    let (tx, _rx) = mpsc::channel(64);
+    let cancel = CancellationToken::new();
+    agent.run_turn("start", &tx, &cancel).await.unwrap();
+
+    let stored = std::fs::read_to_string(&path).unwrap();
+    assert!(stored.contains("\"todos\""), "ledger: {stored}");
+    assert!(stored.contains("write the parser"), "ledger: {stored}");
+    assert!(
+        agent.system().iter().any(|part| part.contains("[~] write the parser")),
+        "system: {:?}",
+        agent.system()
+    );
+    assert_eq!(session.lock().await.todos.len(), 1);
 }

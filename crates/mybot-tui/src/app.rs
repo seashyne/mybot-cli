@@ -6,6 +6,7 @@ use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{Agent, AgentEvent, CompactOutcome};
+use crate::backlog::BacklogItem;
 use crate::permissions::Decision;
 use crate::tools::TodoItem;
 
@@ -40,6 +41,8 @@ pub struct Ctx {
     pub permissions: Arc<crate::permissions::PermissionEngine>,
     pub tools: Arc<crate::tools::ToolRegistry>,
     pub checkpoints: crate::tools::checkpoint::CheckpointStore,
+    /// Prompt parts used to rebuild the system prompt when the backlog changes.
+    pub prompt: crate::prompt::PromptOptions,
 }
 
 /// Background work that updates the UI without going through the agent loop.
@@ -88,6 +91,7 @@ pub struct App {
     pub composer: Composer,
     pub pending_images: Vec<crate::protocol::ImageAttachment>,
     pub todos: Vec<TodoItem>,
+    pub backlog: Vec<BacklogItem>,
     pub team: Option<crate::team::TeamSnapshot>,
     pub permission: Option<PermissionModal>,
     pub model_picker: Option<ModelPicker>,
@@ -118,6 +122,7 @@ impl App {
             composer: Composer::new(),
             pending_images: Vec::new(),
             todos: Vec::new(),
+            backlog: Vec::new(),
             team: None,
             permission: None,
             model_picker: None,
@@ -141,6 +146,17 @@ impl App {
 
     pub fn info(&mut self, message: impl Into<String>) {
         self.info = Some((message.into(), Instant::now()));
+    }
+
+    /// Reload the project backlog into the agent's system prompt.
+    pub(super) fn refresh_system(&self, ctx: &Ctx) {
+        let mut options = ctx.prompt.clone();
+        options.backlog = crate::backlog::BacklogStore::load(&self.cwd).prompt_block();
+        let system = crate::prompt::build(&options);
+        let agent = ctx.agent.clone();
+        tokio::spawn(async move {
+            agent.lock().await.set_system(system).await;
+        });
     }
 
     pub fn tick(&mut self) {

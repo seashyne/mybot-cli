@@ -43,6 +43,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
 
     let skills = Arc::new(crate::skills::SkillSet::discover(&cwd));
     let memory = crate::memory::MemoryStore::load(&cwd);
+    let backlog = crate::backlog::BacklogStore::load(&cwd);
     let mcp = Arc::new(crate::mcp::McpManager::start(&cwd).await);
     for warning in mcp.warnings() {
         eprintln!("mybot: mcp: {warning}");
@@ -54,6 +55,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         append: options.append_system.clone(),
         skills: skills.prompt_block(),
         memory: memory.prompt_block(),
+        backlog: backlog.prompt_block(),
         agents: agents.prompt_block(),
     });
     let mut registry = ToolRegistry::with_skills(skills.clone());
@@ -63,6 +65,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
 
     let session = open_session(&options, &cwd, &resolved.name, &resolved.model)?;
     let messages = session.messages.clone();
+    let initial_todos = session.todos.clone();
     let session = Arc::new(Mutex::new(session));
 
     let permissions = Arc::new(PermissionEngine::with_sandbox(
@@ -103,6 +106,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         max_steps: options.max_steps,
         session: Some(session),
         messages,
+        initial_todos,
         retry,
     };
 

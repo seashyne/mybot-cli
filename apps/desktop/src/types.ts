@@ -43,6 +43,13 @@ export type ModelChoice = {
   model: string;
 };
 
+/// One item from the session todo list.
+export type TodoItem = {
+  content: string;
+  status: string;
+  priority: string;
+};
+
 export type AgentEvent =
   | { type: "turn_start"; step: number }
   | { type: "text_delta"; text: string }
@@ -57,7 +64,7 @@ export type AgentEvent =
   | { type: "compact_start"; messages: number; tokens: number }
   | { type: "compact_end"; status: string }
   | { type: "done"; stopReason: string }
-  | { type: "todos"; todos: unknown[] }
+  | { type: "todos"; todos: TodoItem[] }
   | { type: "team"; team: unknown }
   | { type: "error"; message: string }
   | { type: "failed"; message: string };

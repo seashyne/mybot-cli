@@ -11,7 +11,7 @@ use super::Agent;
 
 impl Agent {
     pub(super) async fn execute_tools(
-        &self,
+        &mut self,
         invocations: &[ToolInvocation],
         tx: &mpsc::Sender<AgentEvent>,
         cancel: &CancellationToken,
@@ -272,6 +272,11 @@ impl Agent {
 
         if invocations.iter().any(|invocation| invocation.name == "todowrite") {
             let todos = self.todos.lock().await.clone();
+            if let Some(session) = &self.session {
+                let mut session = session.lock().await;
+                let _ = session.append_todos(&todos);
+            }
+            self.set_todos_system(&todos);
             let _ = tx.send(AgentEvent::Todos(todos)).await;
         }
 

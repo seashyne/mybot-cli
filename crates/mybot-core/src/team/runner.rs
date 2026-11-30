@@ -110,6 +110,7 @@ async fn run(team: Arc<Team>, request: TeammateRequest) {
         max_steps: Some(MAX_STEPS),
         session: None,
         messages: Vec::new(),
+        initial_todos: Vec::new(),
         retry: team.runtime.retry,
     });
 

@@ -2,6 +2,7 @@ use super::{App, Ctx};
 
 mod session;
 mod settings;
+mod tasks;
 mod transcript;
 mod view;
 
@@ -45,6 +46,7 @@ impl App {
             "/agents" => self.agents_command(ctx),
             "/memory" => self.memory_command(args),
             "/remember" => self.remember_command(args),
+            "/tasks" | "/backlog" => self.tasks_command(args, ctx),
             "/mcp" => self.mcp_command(ctx),
             "/team" => self.team_command(),
             "/init" => self.init_command(),

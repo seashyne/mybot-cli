@@ -306,7 +306,7 @@ curl -s -H "authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/meta
 
 POST /api/sessions                -> {id, provider, model}, body {model?}
 GET  /api/sessions                -> {sessions: [header]}
-GET  /api/sessions/{id}           -> {id, provider, model, messages: [...]}
+GET  /api/sessions/{id}           -> {id, provider, model, messages: [...], todos: [...]}
 POST /api/sessions/{id}/model     -> {provider, model}, body {model}
 POST /api/sessions/{id}/turn      -> SSE stream, body {input, images?}
 POST /api/turns/{id}/cancel       -> {cancelled}
@@ -353,7 +353,8 @@ Slash commands: `/help`, `/changelog`, `/new`, `/model`, `/key` (`/login`),
 `/diff` (`/git`), `/tools`, `/context`, `/sessions`, `/resume`, `/status`,
 `/version`, `/compact`, `/retry`, `/undo`, `/stop`, `/export`, `/copy`,
 `/find`, `/config`, `/doctor`, `/keys`, `/init`, `/skills`, `/skill`,
-`/agents`, `/memory`, `/remember`, `/mcp`, `/team`, `/quit`.
+`/agents`, `/memory`, `/remember`, `/tasks` (`/backlog`), `/mcp`, `/team`,
+`/quit`.
 
 ### Compacting a session
 
@@ -447,6 +448,29 @@ so the model knows what exists before it reads an entry with the `memory` tool.
 /memory show <name>     # print one entry
 /memory delete <name>   # remove one entry
 /remember <text>        # save a quick project note
+```
+
+### Session todos and the project backlog
+
+Every `todowrite` call is appended to the session ledger as a `todos` entry.
+`mybot -c`, `/resume`, and the desktop app restore the list, show it in the todo
+panel, and give the agent a `<todos>` system section so it continues from the
+in-progress item.
+
+A project-level backlog lives next to memory in
+`~/.mybot/memory/<project>-<hash>/tasks.json`. Open items are injected into the
+system prompt as `<backlog>`, so a brand-new session sees them without `-c`.
+The agent keeps it current with the `backlog` tool; from the TUI:
+
+```
+/tasks                  # open tasks
+/tasks all              # include completed
+/tasks add [high|low] <text>
+/tasks start <id>       # mark in progress
+/tasks done <id>        # mark completed
+/tasks reopen <id>      # back to pending
+/tasks rm <id>          # delete one
+/tasks clear            # drop completed
 ```
 
 ## Sub-agents and teams

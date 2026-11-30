@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::Message;
+use crate::tools::TodoItem;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionHeader {
@@ -28,11 +29,14 @@ enum Entry {
     Message { message: Message },
     /// A compaction replaces every message before it with one summary.
     Compact { summary: String },
+    /// The latest todo list, so a resumed session keeps its work state.
+    Todos { todos: Vec<TodoItem> },
 }
 
 pub struct Session {
     pub header: SessionHeader,
     pub messages: Vec<Message>,
+    pub todos: Vec<TodoItem>,
     pub path: PathBuf,
 }
 
@@ -53,6 +57,7 @@ impl Session {
         Ok(Self {
             header,
             messages: Vec::new(),
+            todos: Vec::new(),
             path,
         })
     }
@@ -64,6 +69,7 @@ impl Session {
 
         let mut header = None;
         let mut messages = Vec::new();
+        let mut todos = Vec::new();
         for line in reader.lines() {
             let Ok(line) = line else { continue };
             if line.trim().is_empty() {
@@ -73,6 +79,7 @@ impl Session {
             match serde_json::from_str::<Entry>(&line) {
                 Ok(Entry::Header(value)) => header = Some(value),
                 Ok(Entry::Message { message }) => messages.push(message),
+                Ok(Entry::Todos { todos: latest }) => todos = latest,
                 Ok(Entry::Compact { summary }) => {
                     if !summary.trim().is_empty() {
                         messages.clear();
@@ -90,8 +97,24 @@ impl Session {
         Ok(Self {
             header,
             messages,
+            todos,
             path,
         })
+    }
+
+    /// Record the latest todo list. The ledger keeps earlier lists; replay
+    /// takes the last one.
+    pub fn append_todos(&mut self, todos: &[TodoItem]) -> crate::error::Result<()> {
+        let line = serde_json::to_string(&Entry::Todos {
+            todos: todos.to_vec(),
+        })?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
+        writeln!(file, "{line}")?;
+        self.todos = todos.to_vec();
+        Ok(())
     }
 
     /// Append a message to the session ledger. Does not push into `messages`.
@@ -216,137 +239,4 @@ fn read_header(path: &Path) -> Option<SessionHeader> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use std::sync::{Mutex, MutexGuard};
-
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    struct EnvGuard {
-        _dir: tempfile::TempDir,
-        _lock: MutexGuard<'static, ()>,
-    }
-
-    fn with_home() -> EnvGuard {
-        let lock = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-        let dir = tempfile::tempdir().unwrap();
-        // SAFETY: ENV_LOCK serialises every test that touches MYBOT_HOME.
-        unsafe {
-            std::env::set_var("MYBOT_HOME", dir.path());
-        }
-        EnvGuard {
-            _dir: dir,
-            _lock: lock,
-        }
-    }
-
-    #[test]
-    fn round_trip_messages() {
-        let _guard = with_home();
-        let cwd = std::env::temp_dir();
-        let mut session = Session::create(&cwd, "mock", "mock-model").unwrap();
-        let id = session.id().to_string();
-
-        session.append(&Message::user("hello")).unwrap();
-        session
-            .append(&Message::assistant_text("hi there"))
-            .unwrap();
-
-        let loaded = Session::open(&id).unwrap();
-        assert_eq!(loaded.messages.len(), 2);
-        assert_eq!(loaded.title(), "hello");
-        assert_eq!(loaded.header.provider, "mock");
-    }
-
-    #[test]
-    fn tolerates_corrupt_tail() {
-        let _guard = with_home();
-        let cwd = std::env::temp_dir();
-        let mut session = Session::create(&cwd, "mock", "mock-model").unwrap();
-        session.append(&Message::user("one")).unwrap();
-        let id = session.id().to_string();
-
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&session.path)
-            .unwrap();
-        writeln!(file, "{{not json").unwrap();
-
-        let loaded = Session::open(&id).unwrap();
-        assert_eq!(loaded.messages.len(), 1);
-    }
-
-    #[test]
-    fn latest_for_cwd_finds_session() {
-        let _guard = with_home();
-        let dir = tempfile::tempdir().unwrap();
-        let session = Session::create(dir.path(), "mock", "m").unwrap();
-        let latest = Session::latest_for_cwd(dir.path()).unwrap();
-        assert_eq!(latest.as_deref(), Some(session.id()));
-    }
-
-    #[test]
-    fn missing_session_errors() {
-        let _guard = with_home();
-        assert!(Session::open("does-not-exist").is_err());
-    }
-
-    #[test]
-    fn compact_entry_replays_only_summary() {
-        let _guard = with_home();
-        let cwd = std::env::temp_dir();
-        let mut session = Session::create(&cwd, "mock", "mock-model").unwrap();
-        session.append(&Message::user("old question")).unwrap();
-        session
-            .append(&Message::assistant_text("old answer"))
-            .unwrap();
-        session.append_compact("handoff summary").unwrap();
-
-        assert_eq!(session.messages.len(), 1);
-        assert!(session.messages[0].text().contains("handoff summary"));
-        assert_eq!(session.title(), "(compacted session)");
-
-        let loaded = Session::open(session.id()).unwrap();
-        assert_eq!(loaded.messages.len(), 1);
-        assert!(loaded.messages[0].text().contains("handoff summary"));
-        assert!(!loaded.messages[0].text().contains("old question"));
-    }
-
-    #[test]
-    fn multiple_compactions_keep_latest_summary() {
-        let _guard = with_home();
-        let cwd = std::env::temp_dir();
-        let mut session = Session::create(&cwd, "mock", "mock-model").unwrap();
-        session.append(&Message::user("before")).unwrap();
-        session.append_compact("first summary").unwrap();
-        session.append(&Message::user("after")).unwrap();
-        session.append_compact("second summary").unwrap();
-
-        let loaded = Session::open(session.id()).unwrap();
-        assert_eq!(loaded.messages.len(), 1);
-        assert!(loaded.messages[0].text().contains("second summary"));
-        assert!(!loaded.messages[0].text().contains("first summary"));
-    }
-
-    #[test]
-    fn messages_after_compaction_still_replay() {
-        let _guard = with_home();
-        let cwd = std::env::temp_dir();
-        let mut session = Session::create(&cwd, "mock", "mock-model").unwrap();
-        session.append_compact("summary of earlier work").unwrap();
-        session.append(&Message::user("new question")).unwrap();
-        session
-            .append(&Message::assistant_text("new answer"))
-            .unwrap();
-
-        let loaded = Session::open(session.id()).unwrap();
-        assert_eq!(loaded.messages.len(), 3);
-        assert!(
-            loaded.messages[0]
-                .text()
-                .contains("summary of earlier work")
-        );
-        assert_eq!(loaded.title(), "new question");
-    }
-}
+mod tests;

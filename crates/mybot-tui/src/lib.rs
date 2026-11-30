@@ -21,7 +21,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 // Keep the module paths the TUI already uses (`crate::config::…`,
 // `crate::agent::…`) resolving now that the crate root moved from
 // `mybot::tui` to `mybot_tui`.
-use mybot_core::{agent, config, error, memory, mcp, permissions, plugins, prompt, providers, protocol, session, skills, subagents, team, tools, version};
+use mybot_core::{agent, backlog, config, error, memory, mcp, permissions, plugins, prompt, providers, protocol, session, skills, subagents, team, tools, version};
 
 use crate::agent::{Agent, AgentEvent, AgentOptions};
 use crate::config::{Config, PermissionMode};
@@ -106,16 +106,19 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     let skills = Arc::new(crate::skills::SkillSet::discover(&cwd));
     let plugins = Arc::new(crate::plugins::PluginSet::discover(&cwd));
     let memory = crate::memory::MemoryStore::load(&cwd);
+    let backlog = crate::backlog::BacklogStore::load(&cwd);
     let mcp = Arc::new(crate::mcp::McpManager::start(&cwd).await);
     let agents = Arc::new(crate::subagents::AgentSet::discover(&cwd));
-    let system = prompt::build(&PromptOptions {
+    let prompt_options = PromptOptions {
         cwd: cwd.clone(),
         system_override: options.system_override.clone(),
         append: options.append_system.clone(),
         skills: skills.prompt_block(),
         memory: memory.prompt_block(),
+        backlog: backlog.prompt_block(),
         agents: agents.prompt_block(),
-    });
+    };
+    let system = prompt::build(&prompt_options);
     let mut registry = ToolRegistry::with_skills(skills.clone());
     for tool in mcp.tools() {
         registry.register(tool);
@@ -134,6 +137,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
 
     let session_id = app::short_id(session.id());
     let messages = session.messages.clone();
+    let initial_todos = session.todos.clone();
     let session = Arc::new(Mutex::new(session));
 
     let (perm_tx, mut perm_rx) = mpsc::unbounded_channel::<PermissionAsk>();
@@ -181,6 +185,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         max_steps: None,
         session: Some(session),
         messages,
+        initial_todos: initial_todos.clone(),
         retry,
     });
     let checkpoints = agent_value.checkpoints();
@@ -199,6 +204,14 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     };
 
     let mut app = App::new(status, cwd, options.initial_prompt);
+    app.todos = initial_todos;
+    app.backlog = backlog.items.clone();
+    if backlog.open_count() > 0 {
+        app.info(format!(
+            "{} open project task(s) · /tasks",
+            backlog.open_count()
+        ));
+    }
     for warning in mcp.warnings() {
         app.transcript
             .push(app::Entry::Info(format!("! MCP: {warning}")));
@@ -214,6 +227,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         permissions: permissions.clone(),
         tools,
         checkpoints,
+        prompt: prompt_options,
     };
 
     app.start_initial(&ctx);

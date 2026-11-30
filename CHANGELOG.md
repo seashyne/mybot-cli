@@ -8,6 +8,19 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Session todos survive a resume** — every `todowrite` call is appended to the
+  session ledger as a `todos` entry. `mybot -c`, `/resume <id>`, the desktop app
+  and `GET /api/sessions/{id}` restore the list, the TUI shows it in the todo
+  panel, and the agent gets a `<todos>` system section so it continues from the
+  in-progress item. The section stays current after later `todowrite` calls.
+- **Project backlog across sessions** — open tasks live in
+  `~/.mybot/memory/<project>-<hash>/tasks.json`, are injected into the system
+  prompt as `<backlog>`, and can be changed by the agent with the `backlog` tool
+  or by the user with `/tasks` (`add`, `start`, `done`, `reopen`, `rm`, `clear`).
+  The welcome screen and a startup notice show how many tasks are open.
+
 ## [0.8.1] - 2026-11-29
 
 Ninth release: the desktop app can switch provider/model mid-conversation and

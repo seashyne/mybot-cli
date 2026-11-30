@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 pub use context::{global_context, project_context};
 
+#[derive(Clone)]
 pub struct PromptOptions {
     pub cwd: PathBuf,
     /// Replaces the built-in prompt entirely when set.
@@ -13,6 +14,8 @@ pub struct PromptOptions {
     pub skills: Option<String>,
     /// `<memory>` section indexing durable project notes.
     pub memory: Option<String>,
+    /// `<backlog>` section listing open project tasks.
+    pub backlog: Option<String>,
     /// `<subagents>` section listing agent definitions.
     pub agents: Option<String>,
 }
@@ -36,6 +39,7 @@ const BASE_PROMPT: &str = r#"You are mybot, a terminal coding agent working insi
 - `grep` searches file contents, `glob` finds files by pattern.
 - `web_fetch` fetches public http/https documentation or pages (asks permission).
 - `memory` reads and updates durable project notes.
+- `backlog` keeps the project task list that survives new sessions.
 - `agent` delegates a focused task to a sub-agent when `<subagents>` is listed.
 - Team tools `task_create`, `task_list`, `task_update`, `send_message`, `check_messages`, and `spawn_teammate` coordinate background teammates.
 - Tools named `mcp__<server>__<tool>` come from configured MCP servers; read their descriptions before calling.
@@ -44,6 +48,11 @@ const BASE_PROMPT: &str = r#"You are mybot, a terminal coding agent working insi
 - Durable notes about this project are listed in the `<memory>` section when present. Read an entry with the `memory` tool before relying on it.
 - Save decisions, constraints, and user preferences that will still matter in a later session.
 - Never store credentials, keys, tokens, or private personal data in memory.
+
+## Backlog
+- The `<backlog>` section lists project tasks that are still pending or in progress, across sessions.
+- Keep it current with the `backlog` tool: add newly discovered work, set an item in progress when you start it, mark it completed when it is verified, and remove items that no longer apply.
+- The per-session todo list (`todowrite`) is for the current turn only; the backlog is the durable record.
 
 ## Team
 - When work splits into independent parts, put them on the shared board with `task_create`, then `spawn_teammate` one background teammate per part.
@@ -74,6 +83,9 @@ pub fn build(options: &PromptOptions) -> Vec<String> {
     }
     if let Some(memory) = &options.memory {
         parts.push(memory.clone());
+    }
+    if let Some(backlog) = &options.backlog {
+        parts.push(backlog.clone());
     }
     if let Some(skills) = &options.skills {
         parts.push(skills.clone());
@@ -126,6 +138,7 @@ mod tests {
             append: vec!["extra instructions".into()],
             skills: None,
             memory: None,
+            backlog: None,
             agents: None,
         });
         assert!(parts[0].contains("mybot"));
@@ -141,9 +154,24 @@ mod tests {
             append: vec![],
             skills: None,
             memory: Some("<memory>note</memory>".into()),
+            backlog: None,
             agents: None,
         });
         assert!(parts.iter().any(|part| part.contains("<memory>note")));
+    }
+
+    #[test]
+    fn backlog_block_is_included_when_present() {
+        let parts = build(&PromptOptions {
+            cwd: std::env::temp_dir(),
+            system_override: None,
+            append: vec![],
+            skills: None,
+            memory: None,
+            backlog: Some("<backlog>- [b1] pending ship it</backlog>".into()),
+            agents: None,
+        });
+        assert!(parts.iter().any(|part| part.contains("<backlog>")));
     }
 
     #[test]
@@ -154,6 +182,7 @@ mod tests {
             append: vec![],
             skills: None,
             memory: None,
+            backlog: None,
             agents: Some("<subagents>- explore</subagents>".into()),
         });
         assert!(parts.iter().any(|part| part.contains("<subagents>")));
@@ -167,6 +196,7 @@ mod tests {
             append: vec![],
             skills: None,
             memory: Some("<memory>note</memory>".into()),
+            backlog: None,
             agents: None,
         });
         assert_eq!(parts, vec!["custom".to_string()]);

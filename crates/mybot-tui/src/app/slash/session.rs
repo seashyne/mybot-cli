@@ -27,6 +27,8 @@ impl App {
                     agent.lock().await.reset(Some(session)).await;
                 });
                 self.info("started a new session");
+                self.backlog = crate::backlog::BacklogStore::load(&self.cwd).items;
+                self.refresh_system(ctx);
             }
             Err(error) => self.info(format!("cannot create session: {error}")),
         }
@@ -65,6 +67,7 @@ impl App {
             Ok(session) => {
                 let id = short_id(session.id());
                 let messages = session.messages.clone();
+                let todos = session.todos.clone();
                 let replay = replay_entries(&messages);
                 let session = Arc::new(Mutex::new(session));
                 let agent = ctx.agent.clone();
@@ -82,10 +85,12 @@ impl App {
                 )));
                 self.streaming.clear();
                 self.streaming_active = false;
-                self.todos.clear();
+                self.todos = todos;
                 self.team = None;
                 self.status.session = id.clone();
                 self.info(format!("resumed session {id}"));
+                self.backlog = crate::backlog::BacklogStore::load(&self.cwd).items;
+                self.refresh_system(ctx);
             }
             Err(error) => self.info(format!("cannot resume: {error}")),
         }

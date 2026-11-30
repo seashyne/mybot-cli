@@ -39,6 +39,9 @@ fails copying GLib schemas (`cp: … are the same file`). Add `"appimage"` to
 
 ## Notes
 
+- The session todo list is restored from `GET /api/sessions/{id}` and refreshed
+  from the `todos` event after every `todowrite`; the panel sits above the
+  composer.
 - The header shows the session's `provider/model`; clicking it opens a searchable
   list from `GET /api/models`. Picking one calls `POST /api/sessions/{id}/model`,
   which swaps the provider without dropping the conversation. New sessions reuse

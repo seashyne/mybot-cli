@@ -6,6 +6,7 @@ import type {
   ProviderModels,
   SessionHeader,
   StreamEvent,
+  TodoItem,
   ToolCard,
 } from "./types";
 import {
@@ -21,6 +22,7 @@ import { Transcript } from "./components/Transcript";
 import { Composer } from "./components/Composer";
 import { ApprovalBar } from "./components/ApprovalBar";
 import { ModelMenu } from "./components/ModelMenu";
+import { TodoPanel } from "./components/TodoPanel";
 
 type Live = {
   text: string;
@@ -35,6 +37,7 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionHeader[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [todos, setTodos] = useState<TodoItem[]>([]);
   const [live, setLive] = useState<Live | null>(null);
   const [approval, setApproval] = useState<ApprovalEvent | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +86,7 @@ export default function App() {
     try {
       const body = await sessionMessages(id);
       setMessages(body.messages);
+      setTodos(body.todos ?? []);
       setChoice({ provider: body.provider, model: body.model });
     } catch (problem) {
       setError(String(problem));
@@ -105,6 +109,7 @@ export default function App() {
       ]);
       setActive(created.id);
       setMessages([]);
+      setTodos([]);
       setLive(null);
       setChoice({ provider: created.provider, model: created.model });
     } catch (problem) {
@@ -139,6 +144,10 @@ export default function App() {
   function handle(event: StreamEvent) {
     if (event.type === "approval") {
       setApproval(event);
+      return;
+    }
+    if (event.type === "todos") {
+      setTodos(event.todos);
       return;
     }
     setLive((current) => {
@@ -299,6 +308,8 @@ export default function App() {
         ) : null}
 
         {approval ? <ApprovalBar approval={approval} onDecide={decide} /> : null}
+
+        <TodoPanel todos={todos} />
 
         <Composer busy={busy} disabled={!active} onSend={send} onStop={stop} />
       </main>
