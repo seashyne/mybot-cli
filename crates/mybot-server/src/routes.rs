@@ -278,6 +278,22 @@ pub async fn cancel_turn(
     Ok(Json(json!({"cancelled": true, "session": turn.session})))
 }
 
+/// Cancel whatever turn is running for a session. The turn id is never sent to
+/// clients, so this is the only usable stop for a remote UI.
+pub async fn cancel_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let turns = state.turns.lock().await;
+    let Some(turn) = turns.values().find(|turn| turn.session == id) else {
+        return Err(ApiError::not_found(format!(
+            "no running turn for session {id}"
+        )));
+    };
+    turn.cancel.cancel();
+    Ok(Json(json!({"cancelled": true, "session": turn.session})))
+}
+
 #[derive(Deserialize)]
 pub struct ApprovalRequest {
     pub decision: String,

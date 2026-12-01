@@ -11,6 +11,8 @@ pub(super) async fn run(cli: &Cli, args: &ServeArgs) -> Result<()> {
         permission: cli.permission_mode()?,
         host: args.host.clone(),
         port: args.port,
+        token: args.token.clone(),
+        print_token: !args.no_print_token,
     })
     .await
 }

@@ -8,6 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **A stable token for `mybot serve`** — `--token` (or `MYBOT_TOKEN`) keeps the
+  same bearer token across launches so a remote client can store it once.
+  `--no-print-token` keeps it out of shared logs.
+- **Cancel by session** — `POST /api/sessions/{id}/cancel` stops the turn that is
+  running for a session, for clients that never see the internal turn id.
+
 ## [0.8.2] - 2026-12-01
 
 Tenth release: session todos and the project backlog survive restarts, so a

@@ -186,6 +186,14 @@ pub struct ServeArgs {
     /// Port to listen on
     #[arg(long, default_value_t = 8787)]
     pub port: u16,
+
+    /// Token clients must present; generated per launch when omitted
+    #[arg(long, env = "MYBOT_TOKEN")]
+    pub token: Option<String>,
+
+    /// Do not print the token on startup
+    #[arg(long)]
+    pub no_print_token: bool,
 }
 
 #[derive(Debug, Args)]

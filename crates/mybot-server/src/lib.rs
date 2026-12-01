@@ -34,6 +34,10 @@ pub struct ServeOptions {
     pub permission: Option<PermissionMode>,
     pub host: String,
     pub port: u16,
+    /// Keep a stable token across launches; generated per launch when absent.
+    pub token: Option<String>,
+    /// Print the token on startup; disable when the log is shared.
+    pub print_token: bool,
 }
 
 pub async fn serve(options: ServeOptions) -> Result<()> {
@@ -41,7 +45,8 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
         .cwd
         .canonicalize()
         .unwrap_or_else(|_| options.cwd.clone());
-    let state = AppState::new(cwd, options.model, options.permission).await?;
+    let state =
+        AppState::new_with_token(cwd, options.model, options.permission, options.token).await?;
     let app = router(state.clone());
 
     let address: SocketAddr = format!("{}:{}", options.host, options.port)
@@ -55,7 +60,9 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
     if !address.ip().is_loopback() {
         println!("warning: bound to a non-loopback address; the token is the only guard");
     }
-    println!("token: {}", state.token);
+    if options.print_token {
+        println!("token: {}", state.token);
+    }
 
     axum::serve(listener, app)
         .await
@@ -74,6 +81,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/sessions/{id}", get(routes::get_session))
         .route("/api/sessions/{id}/model", post(routes::set_model))
         .route("/api/sessions/{id}/turn", post(routes::start_turn))
+        .route("/api/sessions/{id}/cancel", post(routes::cancel_session))
         .route("/api/turns/{id}/cancel", post(routes::cancel_turn))
         .route("/api/approvals/{id}", post(routes::approve))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))

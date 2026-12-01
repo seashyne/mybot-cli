@@ -52,14 +52,23 @@ impl AppState {
         model: Option<String>,
         permission: Option<PermissionMode>,
     ) -> Result<Arc<Self>> {
+        Self::new_with_token(cwd, model, permission, None).await
+    }
+
+    /// Build the state with a caller-supplied token, so a remote client can
+    /// keep the same credential across launches instead of copying a fresh one.
+    pub async fn new_with_token(
+        cwd: PathBuf,
+        model: Option<String>,
+        permission: Option<PermissionMode>,
+        token: Option<String>,
+    ) -> Result<Arc<Self>> {
         let config = Config::load()?;
         let permission = permission.unwrap_or(config.permissions.mode);
         let mcp = Arc::new(McpManager::start(&cwd).await);
-        let token = format!(
-            "{}{}",
-            Uuid::new_v4().simple(),
-            Uuid::new_v4().simple()
-        );
+        let token = token
+            .filter(|token| !token.trim().is_empty())
+            .unwrap_or_else(generate_token);
         Ok(Arc::new(Self {
             token,
             cwd,
@@ -95,4 +104,8 @@ impl AppState {
             .insert(slot.id.clone(), slot.clone());
         Ok(slot)
     }
+}
+
+fn generate_token() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
