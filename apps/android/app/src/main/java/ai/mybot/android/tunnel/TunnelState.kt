@@ -19,6 +19,19 @@ sealed interface TunnelState {
         }
 }
 
+/** Backoff for the automatic redial after the tunnel drops. */
+object TunnelReconnect {
+    const val MAX_ATTEMPTS = 5
+    private const val BASE_DELAY_MS = 1_000L
+    private const val MAX_DELAY_MS = 30_000L
+
+    fun backoffMillis(attempt: Int): Long {
+        if (attempt <= 0) return 0
+        val shift = (attempt - 1).coerceAtMost(5)
+        return (BASE_DELAY_MS shl shift).coerceAtMost(MAX_DELAY_MS)
+    }
+}
+
 /** Pure validation so the connect form can be tested without Android. */
 object TunnelConfigValidator {
     fun validate(profile: ConnectionProfile): List<String> {

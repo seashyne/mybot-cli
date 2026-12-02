@@ -46,6 +46,13 @@ The debug APK lands in `app/build/outputs/apk/debug/`. Install it with
 
 ## Notes
 
+- The tunnel reconnects by itself. sshj sends a keep-alive every 15 s and kills
+  the transport after three unanswered probes; a 5 s watchdog checks the
+  transport and redials with a growing delay — 1 s, 2 s, 4 s, 8 s, 16 s — and
+  reports `reconnecting (attempt N)…` in the chat header. The forwarder thread
+  ending (a local socket error) triggers the same path. After five failures the
+  header shows `failed: …` with a Reconnect button. A manual disconnect, or
+  switching the profile to direct, stops the retries.
 - A turn runs in a foreground service with a wake lock and a high-performance
   wifi lock, so the stream survives the screen turning off. The notification's
   stop action cancels the turn.

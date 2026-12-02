@@ -81,6 +81,16 @@ class ChatViewModel(
 
     fun stop() = container.turns.stop()
 
+    /** Dials the tunnel again after the automatic retries gave up. */
+    fun reconnect() {
+        viewModelScope.launch {
+            _state.update { it.copy(error = null) }
+            container.prepare().onFailure { error ->
+                _state.update { it.copy(error = error.message ?: "cannot reach mybot") }
+            }
+        }
+    }
+
     fun approve(id: String, decision: String) = container.turns.answerApproval(id, decision)
 
     fun dismissError() = container.turns.dismissError()

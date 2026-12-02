@@ -1,10 +1,12 @@
 package ai.mybot.android.ui.chat
 
 import ai.mybot.android.MybotApp
+import ai.mybot.android.tunnel.TunnelState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -43,6 +45,7 @@ fun ChatScreen(sessionId: String, onBack: () -> Unit, onSessions: () -> Unit) {
         factory = viewModelFactory { initializer { ChatViewModel(container, sessionId) } },
     )
     val state by model.state.collectAsStateWithLifecycle()
+    val tunnel by container.tunnel.state.collectAsStateWithLifecycle()
     val session = state.session
     val turn = state.turn
     val rows = remember(session?.messages, turn.live) {
@@ -70,6 +73,7 @@ fun ChatScreen(sessionId: String, onBack: () -> Unit, onSessions: () -> Unit) {
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            TunnelNotice(tunnel = tunnel, onRetry = { model.reconnect() })
             state.error?.let { error ->
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(error, color = MaterialTheme.colorScheme.error)
@@ -95,6 +99,29 @@ fun ChatScreen(sessionId: String, onBack: () -> Unit, onSessions: () -> Unit) {
             }
             TodoPanel(todos)
             Composer(busy = turn.busy, onSend = { model.send(it) }, onStop = { model.stop() })
+        }
+    }
+}
+
+@Composable
+private fun TunnelNotice(tunnel: TunnelState, onRetry: () -> Unit) {
+    val text = when (tunnel) {
+        is TunnelState.Reconnecting -> "tunnel: ${tunnel.label}"
+        is TunnelState.Failed -> "tunnel: ${tunnel.label}"
+        else -> return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        if (tunnel is TunnelState.Failed) {
+            TextButton(onClick = onRetry) { Text("Reconnect") }
         }
     }
 }

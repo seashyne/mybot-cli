@@ -10,6 +10,10 @@ and this project adheres to
 
 ### Added
 
+- **Tunnel reconnect in the Android client** — the SSH forwarder now notices a
+  dropped link (thread exit, or unanswered keep-alives) and redials with a
+  1 s → 16 s backoff, showing `reconnecting (attempt N)…` in the chat header and
+  a Reconnect button once the five attempts are spent.
 - **Android client** — `apps/android` is a Compose app that talks to
   `mybot serve` over an sshj local port forward (or directly), streams turns,
   answers approvals, switches models, shows session todos, and runs a turn in a
