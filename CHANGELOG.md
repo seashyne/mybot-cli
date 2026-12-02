@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **Android client** — `apps/android` is a Compose app that talks to
+  `mybot serve` over an sshj local port forward (or directly), streams turns,
+  answers approvals, switches models, shows session todos, and runs a turn in a
+  foreground service so the stream survives a locked screen. Unit tests cover
+  the SSE assembler, diff parser, tunnel validation, and turn reducer.
 - **A stable token for `mybot serve`** — `--token` (or `MYBOT_TOKEN`) keeps the
   same bearer token across launches so a remote client can store it once.
   `--no-print-token` keeps it out of shared logs.
