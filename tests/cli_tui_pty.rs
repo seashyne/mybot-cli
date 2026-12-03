@@ -336,7 +336,7 @@ async fn tui_shows_suggestions_and_next_adds_them_to_the_backlog() {
         strip_ansi(&screen)
     );
     assert!(
-        pty.wait_for("next", &mut screen, Duration::from_secs(5)),
+        pty.wait_for("next · /next all", &mut screen, Duration::from_secs(5)),
         "expected the next panel, got:\n{}",
         strip_ansi(&screen)
     );
