@@ -266,18 +266,7 @@ fn read_record(file: &Path) -> Option<Record> {
 }
 
 fn stale(record: &Record) -> bool {
-    !pid_alive(record.pid) || now().saturating_sub(record.at) > STALE.as_secs()
-}
-
-fn pid_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    let root = Path::new("/proc");
-    if root.exists() {
-        return root.join(pid.to_string()).exists();
-    }
-    true
+    !crate::claims::disk::pid_alive(record.pid) || now().saturating_sub(record.at) > STALE.as_secs()
 }
 
 fn now() -> u64 {
@@ -348,5 +337,42 @@ mod tests {
 
         drop(held);
         second.acquire_with("bob", WAIT, &cancel).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_lock_left_by_a_dead_process_is_reclaimed() {
+        let dir = tempfile::tempdir().unwrap();
+        let lease = BashLease::at(dir.path());
+        let cancel = CancellationToken::new();
+
+        // A lock file whose owner is gone must not block the next command.
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                vec!["/C", "exit"]
+            } else {
+                Vec::new()
+            })
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        let file = dir.path().join("bash.lock");
+        std::fs::write(
+            &file,
+            serde_json::to_string(&Record {
+                owner: "ghost".into(),
+                pid: child.id(),
+                at: now(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        let started = std::time::Instant::now();
+        lease.acquire_with("bob", WAIT, &cancel).await.unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "a dead lock was waited on for {:?}",
+            started.elapsed()
+        );
     }
 }

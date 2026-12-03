@@ -4,7 +4,7 @@
 //! One small JSON file per claimed path. The file is created with
 //! `create_new`, so two processes racing for the same path cannot both win.
 //! A record is stale when its process is gone or when it is older than
-//! [`MAX_AGE`], which covers pid reuse and platforms without `/proc`.
+//! [`MAX_AGE`], which covers pid reuse and platforms that cannot tell.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -173,17 +173,28 @@ pub fn is_stale(record: &Record) -> bool {
     !pid_alive(record.pid) || now_secs().saturating_sub(record.at) > MAX_AGE.as_secs()
 }
 
-/// Without `/proc` we cannot tell, so assume the process is alive and rely on
-/// the age backstop instead.
+/// Is the process that owns a record still running?
+///
+/// On Unix we ask the kernel with `kill(pid, 0)`, which works on Linux, macOS,
+/// and the BSDs alike. `EPERM` means the process exists but belongs to another
+/// user, so it still counts as alive. On other platforms we cannot tell, so we
+/// assume the process is alive and rely on the age backstop instead.
 pub fn pid_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
-    let root = Path::new("/proc");
-    if root.exists() {
-        return root.join(pid.to_string()).exists();
+    #[cfg(unix)]
+    {
+        let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        if result == 0 {
+            return true;
+        }
+        return std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
     }
-    true
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
 pub fn now_secs() -> u64 {
@@ -262,5 +273,21 @@ mod tests {
         let claims = guard.claims().await;
         assert_eq!(claims.len(), 1);
         assert_eq!(claims[0].1, "reviewer");
+    }
+
+    #[test]
+    fn pid_liveness_follows_the_kernel() {
+        // This process is obviously running.
+        assert!(pid_alive(std::process::id()));
+        // A process that already exited is not, on every platform we support.
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) { vec!["/C", "exit"] } else { Vec::new() })
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        assert!(
+            !pid_alive(child.id()),
+            "a finished process was reported as alive"
+        );
     }
 }

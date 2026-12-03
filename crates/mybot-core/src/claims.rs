@@ -17,7 +17,7 @@
 //! repository sees the same locks. That mirror is best effort: a claim still
 //! works in-process when the directory cannot be written.
 
-mod disk;
+pub(crate) mod disk;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

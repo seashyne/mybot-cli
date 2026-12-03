@@ -10,13 +10,19 @@ and this project adheres to
 
 ### Fixed
 
+- **Stale locks are released on macOS too** — the file claims and the shell
+  lease decide whether the owning process is still alive by asking the kernel
+  (`kill(pid, 0)`) instead of looking for `/proc/<pid>`. macOS has no `/proc`,
+  so an abandoned claim used to look alive and block the next agent until the
+  12 hour backstop expired.
 - **CI on Windows** — the teammate merge test no longer expects LF bytes on a
   CRLF checkout (the test repository pins `core.autocrlf=false`), and the
   explicit-model spawn test no longer depends on the runner speed: the closed
   provider port fails without retries, so the teammate reports back
   immediately instead of waiting for a backoff.
-- **CI never hangs forever** — the test job has a 30 minute timeout and runs
-  with `RUST_BACKTRACE=1`, so a stuck test fails the job with a usable log.
+- **CI never hangs forever** — the test job has a 30 minute timeout, each test
+  group runs as its own step, and the tests run with `RUST_BACKTRACE=1`, so a
+  stuck test fails the job with a usable log.
 
 ## [0.9.0] - 2026-12-03
 

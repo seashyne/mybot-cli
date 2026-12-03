@@ -60,9 +60,10 @@ jobs:
         run: cargo test --locked -p mybot --test cli_openai
 
       - name: Test cli pty
+        timeout-minutes: 5
         env:
           RUST_BACKTRACE: "1"
-        run: cargo test --locked -p mybot --test cli_tui_pty
+        run: cargo test --locked -p mybot --test cli_tui_pty -- --nocapture
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings

@@ -149,6 +149,7 @@ impl Pty {
         }
 
         let child = cmd.spawn().expect("spawn mybot in PTY");
+        eprintln!("[pty] spawned mybot in pid {}", child.id());
         drop(slave);
 
         Self {
@@ -204,8 +205,36 @@ impl Pty {
 
 impl Drop for Pty {
     fn drop(&mut self) {
+        eprintln!("[pty] dropping the pty, killing the child");
         let _ = self.child.kill();
         let _ = self.child.wait();
+        eprintln!("[pty] child reaped");
+    }
+}
+
+/// Prints a heartbeat so a stuck test says where it stopped.
+struct Watchdog {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Watchdog {
+    fn start(label: &'static str) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_secs(5));
+                eprintln!("[pty] {label} still running after {:?}", started.elapsed());
+            }
+        });
+        Self { stop }
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -260,14 +289,17 @@ async fn tui_renders_welcome_palette_reply_and_exits_cleanly_in_pty() {
 
     #[allow(deprecated)]
     let bin = assert_cmd::cargo::cargo_bin("mybot");
+    eprintln!("[pty] test 1: spawning");
     let mut pty = Pty::spawn(&bin, home.path(), cwd.path());
     let mut screen = String::new();
+    let _watchdog = Watchdog::start("test 1");
 
     assert!(
         pty.wait_for("Ask mybot anything", &mut screen, Duration::from_secs(5)),
         "expected welcome screen in PTY, got:\n{}",
         strip_ansi(&screen)
     );
+    eprintln!("[pty] test 1: welcome seen");
     assert!(strip_ansi(&screen).contains("Ready"));
 
     // Open command palette with `/`, verify commands appear, then dismiss with Esc.
@@ -289,10 +321,12 @@ async fn tui_renders_welcome_palette_reply_and_exits_cleanly_in_pty() {
         "expected streamed assistant reply, got:\n{}",
         strip_ansi(&screen)
     );
+    eprintln!("[pty] test 1: reply seen");
 
     // Exit cleanly via `/quit`.
     pty.send(b"/quit\r");
     let status = pty.wait_exit(&mut screen, Duration::from_secs(5));
+    eprintln!("[pty] test 1: exited");
     assert!(status.success(), "expected clean exit, got {status}");
 }
 
@@ -308,14 +342,17 @@ async fn tui_shows_suggestions_and_next_adds_them_to_the_backlog() {
 
     #[allow(deprecated)]
     let bin = assert_cmd::cargo::cargo_bin("mybot");
+    eprintln!("[pty] test 2: spawning");
     let mut pty = Pty::spawn(&bin, home.path(), cwd.path());
     let mut screen = String::new();
+    let _watchdog = Watchdog::start("test 2");
 
     assert!(
         pty.wait_for("Ask mybot anything", &mut screen, Duration::from_secs(5)),
         "expected welcome screen in PTY, got:\n{}",
         strip_ansi(&screen)
     );
+    eprintln!("[pty] test 2: welcome seen");
 
     // The model calls `suggest`; the panel must appear above the composer.
     pty.send(b"finish the feature\r");
