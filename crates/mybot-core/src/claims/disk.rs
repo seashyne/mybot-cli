@@ -189,7 +189,7 @@ pub fn pid_alive(pid: u32) -> bool {
         if result == 0 {
             return true;
         }
-        return std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
     #[cfg(not(unix))]
     {
