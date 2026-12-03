@@ -93,6 +93,13 @@ impl Tool for WriteTool {
             if let Err(error) = file.write_all(content.as_bytes()).await {
                 return ToolOutput::error(format!("cannot write {}: {error}", path.display()));
             }
+            // `tokio::fs::File` only copies the bytes into an internal buffer and
+            // writes them from a background task, so without an explicit flush
+            // the file can still hold the old content when the tool reports
+            // success (and the bytes can be lost if the process exits).
+            if let Err(error) = file.flush().await {
+                return ToolOutput::error(format!("cannot flush {}: {error}", path.display()));
+            }
             if let Some(files) = &ctx.files {
                 files.note_write(&path).await;
             }
@@ -217,9 +224,22 @@ mod tests {
             .await;
         assert!(!out.is_error, "{}", out.content);
         assert!(out.content.contains("Appended"));
+        // The bytes must be on disk when the tool reports success.
         assert_eq!(
             std::fs::read_to_string(dir.path().join("log.txt")).unwrap(),
             "one\ntwo\n"
+        );
+
+        let out = WriteTool
+            .execute(
+                &json!({"path": "log.txt", "content": "three\n", "append": true}),
+                &ctx(dir.path()),
+            )
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("log.txt")).unwrap(),
+            "one\ntwo\nthree\n"
         );
     }
 }

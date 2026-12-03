@@ -10,17 +10,23 @@ and this project adheres to
 
 ### Fixed
 
+- **`write` with `append` lost bytes** — `tokio::fs::File` only copies the
+  content into an internal buffer and writes it from a background task, so the
+  tool could report "Appended N bytes" while the file still held the old
+  content (and the bytes were lost if the process exited right after). The
+  append path now flushes before it reports success.
 - **The PTY test no longer hangs or fails on macOS** — the terminal draws panels
   with cursor moves, so the raw stream can split a long sentence and the old
   assertions ("added 2 task(s) to the backlog") matched only by luck. The test
   now matches short fragments and proves the content through the backlog file.
   Tearing the PTY down no longer waits forever for the killed child, so a
   failed test can never block the whole CI run.
-- **Stale locks are released on macOS too** — the file claims and the shell
-  lease decide whether the owning process is still alive by asking the kernel
-  (`kill(pid, 0)`) instead of looking for `/proc/<pid>`. macOS has no `/proc`,
-  so an abandoned claim used to look alive and block the next agent until the
-  12 hour backstop expired.
+- **Stale locks are released on macOS and Windows too** — the file claims and
+  the shell lease decide whether the owning process is still alive by asking
+  the kernel (`kill(pid, 0)`) instead of looking for `/proc/<pid>`. macOS has no
+  `/proc`, so an abandoned claim used to look alive and block the next agent
+  until the 12 hour backstop expired. Windows now reads the process exit code
+  instead of assuming every pid is alive, which fixes the same hang there.
 - **CI on Windows** — the teammate merge test no longer expects LF bytes on a
   CRLF checkout (the test repository pins `core.autocrlf=false`), and the
   explicit-model spawn test no longer depends on the runner speed: the closed

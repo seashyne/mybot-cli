@@ -177,8 +177,10 @@ pub fn is_stale(record: &Record) -> bool {
 ///
 /// On Unix we ask the kernel with `kill(pid, 0)`, which works on Linux, macOS,
 /// and the BSDs alike. `EPERM` means the process exists but belongs to another
-/// user, so it still counts as alive. On other platforms we cannot tell, so we
-/// assume the process is alive and rely on the age backstop instead.
+/// user, so it still counts as alive. On Windows we open the process and read
+/// its exit code, which still works while a parent keeps the handle open after
+/// `wait()`. Elsewhere we cannot tell, so we assume the process is alive and
+/// rely on the age backstop instead.
 pub fn pid_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
@@ -191,9 +193,34 @@ pub fn pid_alive(pid: u32) -> bool {
         }
         std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        windows_pid_alive(pid)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         true
+    }
+}
+
+#[cfg(windows)]
+fn windows_pid_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    // SAFETY: `OpenProcess` returns a handle we own and close exactly once;
+    // `GetExitCodeProcess` only writes to a local while that handle is open.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut code);
+        CloseHandle(handle);
+        ok != 0 && code as i32 == STILL_ACTIVE
     }
 }
 
