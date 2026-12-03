@@ -30,8 +30,9 @@ pub async fn open_slot(
     let provider: Arc<dyn Provider> = Arc::from(providers::build(&resolved)?);
 
     let skills = Arc::new(SkillSet::discover(&cwd));
-    let memory = MemoryStore::load(&cwd);
+    let (global_memory, memory) = MemoryStore::prompt_blocks(&cwd);
     let backlog = BacklogStore::load(&cwd);
+    let scripts = mybot_core::scripts::ScriptSet::discover(&cwd);
     let agents = Arc::new(AgentSet::discover(&cwd));
     let mut append = Vec::new();
     if let Some(providers_block) = prompt::providers_prompt_block(config) {
@@ -42,7 +43,9 @@ pub async fn open_slot(
         system_override: None,
         append,
         skills: skills.prompt_block(),
-        memory: memory.prompt_block(),
+        memory,
+        global_memory,
+        scripts: scripts.prompt_block(),
         backlog: backlog.prompt_block(),
         agents: agents.prompt_block(),
     });
@@ -59,6 +62,7 @@ pub async fn open_slot(
     let session_id = session.id().to_string();
     let messages = session.messages.clone();
     let initial_todos = session.todos.clone();
+    let initial_suggestions = session.suggestions.clone();
     let session = Arc::new(Mutex::new(session));
 
     let permissions = Arc::new(PermissionEngine::with_sandbox(
@@ -70,6 +74,7 @@ pub async fn open_slot(
     let prompter = Arc::new(HttpPrompter::new(state.approvals.clone()));
     let retry = providers::RetryPolicy::from_resolved(&resolved);
 
+    let files = mybot_core::claims::Shared::at(&cwd);
     let runtime = Arc::new(AgentRuntime {
         provider: provider.clone(),
         config: Some(Arc::new(std::sync::RwLock::new(config.clone()))),
@@ -84,10 +89,11 @@ pub async fn open_slot(
         skills: skills.clone(),
         mcp: Some(state.mcp.clone()),
         agents,
+        files: files.clone(),
     });
     registry.register(Arc::new(AgentTool::new(runtime)));
 
-    let agent = Agent::new(AgentOptions {
+    let mut agent = Agent::new(AgentOptions {
         provider,
         tools: Arc::new(registry),
         permissions,
@@ -101,8 +107,10 @@ pub async fn open_slot(
         session: Some(session),
         messages,
         initial_todos,
+        initial_suggestions,
         retry,
     });
+    agent.set_file_claims(mybot_core::claims::FileGuard::new(files, "lead"));
 
     Ok(SessionSlot {
         id: session_id,

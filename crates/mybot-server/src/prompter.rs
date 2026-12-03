@@ -101,6 +101,7 @@ mod tests {
             summary: "run cargo test".into(),
             detail: "cargo test".into(),
             always_rule: None,
+            scope: mybot_core::permissions::RequestScope::General,
         }
     }
 

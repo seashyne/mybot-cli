@@ -204,6 +204,38 @@ pub(super) fn draw_todos(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(todo::lines(&app.todos)), inner);
 }
 
+pub(super) fn draw_suggestions(frame: &mut Frame, app: &App, area: Rect) {
+    let block = Block::default()
+        .borders(Borders::TOP)
+        .border_style(Style::default().fg(theme::BORDER))
+        .title(" next · /next all ");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let lines: Vec<Line<'static>> = app
+        .suggestions
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let mut spans = vec![
+                Span::styled(
+                    format!("{}. ", index + 1),
+                    Style::default().fg(theme::ACCENT),
+                ),
+                Span::styled(item.title.clone(), Style::default().fg(theme::ASSISTANT)),
+            ];
+            if !item.why.is_empty() {
+                spans.push(Span::styled(
+                    format!("  {}", item.why),
+                    Style::default().fg(theme::DIM),
+                ));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
 pub(super) fn draw_team(frame: &mut Frame, app: &App, area: Rect) {
     let Some(snapshot) = &app.team else {
         return;

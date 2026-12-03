@@ -2,7 +2,10 @@ use chrono::Utc;
 
 use crate::error::{AppError, Result};
 
-use super::{MAX_ENTRY_BYTES, MAX_PROMPT_BYTES, Memory, MemoryKind, MemoryStore, cap_bytes};
+use super::{
+    MAX_ENTRY_BYTES, MAX_GLOBAL_PROMPT_BYTES, MAX_PROMPT_BYTES, Memory, MemoryKind, MemoryStore,
+    cap_bytes,
+};
 
 impl MemoryStore {
     /// Create or replace one memory and refresh the index.
@@ -128,5 +131,18 @@ impl MemoryStore {
         block.push_str(&self.render_index());
         block.push_str("</memory>");
         Some(cap_bytes(block, MAX_PROMPT_BYTES))
+    }
+
+    /// System-prompt section for memory shared by every project.
+    pub fn prompt_block_global(&self) -> Option<String> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let mut block = String::from(
+            "<global-memory>\nDurable notes shared by every project.\nUse the `memory` tool with scope=\"global\" to read or update an entry.\n\n",
+        );
+        block.push_str(&self.render_index());
+        block.push_str("</global-memory>");
+        Some(cap_bytes(block, MAX_GLOBAL_PROMPT_BYTES))
     }
 }

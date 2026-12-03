@@ -6,10 +6,13 @@ mod store;
 mod tools;
 mod worktree;
 #[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
 mod tests;
 
-pub use store::{Member, MemberStatus, TeamMessage, TeamSnapshot, TeamTask};
+pub use store::{FileClaim, Member, MemberStatus, TeamMessage, TeamSnapshot, TeamTask};
 pub use tools::register_lead;
+pub use worktree::WorktreeHandle;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,6 +22,8 @@ use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::AgentEvent;
+use crate::bash_guard::BashLease;
+use crate::claims::{FileGuard, Shared};
 use crate::subagents::AgentRuntime;
 
 pub struct Team {
@@ -30,10 +35,21 @@ pub struct Team {
     events: mpsc::Sender<AgentEvent>,
     cancel: CancellationToken,
     pub runtime: Arc<AgentRuntime>,
+    /// File claims and read stamps shared by the lead, teammates, and sub-agents.
+    pub files: Arc<Shared>,
+    /// Serialises non-read-only shell commands across teammates.
+    pub bash: Arc<BashLease>,
+    /// Worktrees left behind by teammates that still need review and a merge.
+    worktrees: Mutex<HashMap<String, WorktreeHandle>>,
 }
 
 impl Team {
     pub fn new(runtime: Arc<AgentRuntime>, events: mpsc::Sender<AgentEvent>) -> Self {
+        let files = runtime.files.clone();
+        let bash = match files.mirror_dir() {
+            Some(dir) => BashLease::at(dir),
+            None => BashLease::new(),
+        };
         Self {
             tasks: Mutex::new(Vec::new()),
             members: Mutex::new(Vec::new()),
@@ -43,7 +59,35 @@ impl Team {
             events,
             cancel: CancellationToken::new(),
             runtime,
+            files,
+            bash,
+            worktrees: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Remember a worktree so the lead can merge it after reviewing the report.
+    pub async fn remember_worktree(&self, name: &str, handle: WorktreeHandle) {
+        self.worktrees.lock().await.insert(name.to_string(), handle);
+    }
+
+    pub async fn worktree(&self, name: &str) -> Option<WorktreeHandle> {
+        self.worktrees.lock().await.get(name).cloned()
+    }
+
+    pub async fn forget_worktree(&self, name: &str) {
+        self.worktrees.lock().await.remove(name);
+    }
+
+    /// Names of teammates whose worktrees are still waiting for a merge.
+    pub async fn pending_worktrees(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.worktrees.lock().await.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// A guard bound to one agent's identity for the shared file registry.
+    pub fn file_guard(&self, identity: &str) -> Arc<FileGuard> {
+        FileGuard::new(self.files.clone(), identity)
     }
 
     pub fn cancel(&self) {
@@ -94,6 +138,20 @@ pub fn render_snapshot(snapshot: &TeamSnapshot) -> String {
                 member.role,
                 member.status.label()
             ));
+        }
+        text.truncate(text.trim_end().len());
+    }
+    if !snapshot.claims.is_empty() {
+        text.push_str("\n  editing now:\n");
+        for claim in &snapshot.claims {
+            text.push_str(&format!("    {} @{}\n", claim.path, claim.owner));
+        }
+        text.truncate(text.trim_end().len());
+    }
+    if !snapshot.worktrees.is_empty() {
+        text.push_str("\n  awaiting merge:\n");
+        for name in &snapshot.worktrees {
+            text.push_str(&format!("    {name}\n"));
         }
         text.truncate(text.trim_end().len());
     }

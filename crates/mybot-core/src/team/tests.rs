@@ -19,7 +19,7 @@ use crate::skills::SkillSet;
 use crate::subagents::{AgentRuntime, AgentSet};
 use crate::tools::{ToolCtx, ToolRegistry};
 
-fn runtime(provider: Arc<dyn Provider>, cwd: PathBuf) -> AgentRuntime {
+pub(super) fn runtime(provider: Arc<dyn Provider>, cwd: PathBuf) -> AgentRuntime {
     AgentRuntime {
         provider,
         config: None,
@@ -38,6 +38,7 @@ fn runtime(provider: Arc<dyn Provider>, cwd: PathBuf) -> AgentRuntime {
         skills: Arc::new(SkillSet::default()),
         mcp: None,
         agents: Arc::new(AgentSet::default()),
+        files: crate::claims::Shared::new(),
     }
 }
 
@@ -50,11 +51,13 @@ fn make(provider: Arc<dyn Provider>) -> (Arc<Team>, mpsc::Receiver<AgentEvent>) 
     (team, rx)
 }
 
-fn ctx() -> ToolCtx {
+pub(super) fn ctx() -> ToolCtx {
     ToolCtx {
         cwd: std::env::temp_dir(),
         cancel: CancellationToken::new(),
         todos: Arc::new(Mutex::new(Vec::new())),
+        suggestions: Arc::new(Mutex::new(Vec::new())),
+        files: None,
         checkpoints: crate::tools::checkpoint::CheckpointStore::new(),
         sandbox: crate::config::SandboxMode::Auto,
     }
@@ -173,10 +176,84 @@ async fn lead_registry_exposes_spawning() {
     let (team, _rx) = make(Arc::new(MockProvider::simple("unused")));
     let mut registry = ToolRegistry::new();
     register_lead(&mut registry, team);
-    for name in ["task_create", "task_list", "task_update", "send_message", "check_messages", "spawn_teammate"] {
+    for name in [
+        "task_create",
+        "task_list",
+        "task_update",
+        "send_message",
+        "check_messages",
+        "spawn_teammate",
+        "merge_worktree",
+    ] {
         assert!(registry.get(name).is_some(), "missing {name}");
     }
 }
+
+#[tokio::test]
+async fn isolated_spawn_outside_git_shares_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _rx) = mpsc::channel(8);
+    let team = Arc::new(Team::new(
+        Arc::new(runtime(
+            Arc::new(MockProvider::simple("unused")),
+            dir.path().to_path_buf(),
+        )),
+        tx,
+    ));
+
+    let name = team
+        .spawn(TeammateRequest {
+            name: "writer".into(),
+            role: "engineer".into(),
+            prompt: "edit the parser".into(),
+            tools: None,
+            isolate: true,
+            model: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(name, "writer");
+    assert!(team.wait_idle(Duration::from_secs(5)).await);
+    assert_eq!(team.members().await.len(), 1);
+    assert!(team.pending_worktrees().await.is_empty());
+}
+
+#[tokio::test]
+async fn spawn_tool_runs_write_capable_teammates_in_a_shared_tree_outside_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _rx) = mpsc::channel(8);
+    let team = Arc::new(Team::new(
+        Arc::new(runtime(
+            Arc::new(MockProvider::simple("unused")),
+            dir.path().to_path_buf(),
+        )),
+        tx,
+    ));
+    let mut registry = ToolRegistry::new();
+    register_lead(&mut registry, team.clone());
+    let tool = registry.get("spawn_teammate").unwrap();
+
+    let out = tool
+        .execute(
+            &json!({"name": "writer", "prompt": "edit the parser", "tools": ["read", "write"]}),
+            &ctx(),
+        )
+        .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(team.wait_idle(Duration::from_secs(5)).await);
+    assert_eq!(team.members().await.len(), 1);
+
+    // A read-only whitelist spawns without isolation too.
+    let out = tool
+        .execute(
+            &json!({"name": "reviewer", "prompt": "review", "tools": ["read", "grep"]}),
+            &ctx(),
+        )
+        .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(team.wait_idle(Duration::from_secs(5)).await);
+}
+
 
 #[tokio::test]
 async fn snapshot_renders_tasks_and_members() {

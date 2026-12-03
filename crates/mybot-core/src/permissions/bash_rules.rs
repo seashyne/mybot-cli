@@ -161,6 +161,165 @@ fn is_safe_cargo(segment: &str) -> bool {
     )
 }
 
+/// A `git` invocation that changes repository state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitWrite {
+    /// The command segment, for the error message.
+    pub segment: String,
+    pub subcommand: String,
+}
+
+/// Find the first `git` call that writes to the repository or its index.
+///
+/// Used to stop a teammate from rewriting the lead's checkout through `bash`;
+/// read-only subcommands such as `status`, `diff`, and `log` are ignored.
+pub fn mutating_git(command: &str) -> Option<GitWrite> {
+    mutating_git_inner(command, 0)
+}
+
+fn mutating_git_inner(command: &str, depth: usize) -> Option<GitWrite> {
+    if depth > 4 {
+        return None;
+    }
+    for segment in split_segments(command) {
+        let words: Vec<&str> = segment.split_whitespace().collect();
+        let mut index = 0;
+        while index < words.len() && words[index].contains('=') {
+            index += 1;
+        }
+        let Some(program) = words.get(index) else {
+            continue;
+        };
+        let program = program.rsplit('/').next().unwrap_or(program);
+        if matches!(program, "bash" | "sh" | "zsh" | "dash")
+            && let Some(position) = words.iter().position(|word| *word == "-c")
+        {
+            let inner = words[position + 1..].join(" ").replace(['\'', '"'], "");
+            if let Some(found) = mutating_git_inner(&inner, depth + 1) {
+                return Some(found);
+            }
+        }
+        if program != "git" {
+            continue;
+        }
+        index += 1;
+        while index < words.len() {
+            match words[index] {
+                "-C" | "-c" | "--git-dir" | "--work-tree" => index += 2,
+                flag if flag.starts_with('-') => index += 1,
+                _ => break,
+            }
+        }
+        let Some(subcommand) = words.get(index) else {
+            continue;
+        };
+        let args = &words[index + 1..];
+        if writes_git(subcommand, args) {
+            return Some(GitWrite {
+                segment: segment.trim().to_string(),
+                subcommand: subcommand.to_string(),
+            });
+        }
+    }
+    None
+}
+
+fn writes_git(subcommand: &str, args: &[&str]) -> bool {
+    match subcommand {
+        "add" | "commit" | "reset" | "checkout" | "restore" | "clean" | "rebase" | "merge"
+        | "cherry-pick" | "revert" | "stash" | "am" | "apply" | "switch" | "pull" | "push"
+        | "update-ref" | "gc" | "prune" | "worktree" => true,
+        "branch" => has_any(args, &["-d", "-D", "-m", "-M", "-f", "--delete", "--move", "--force"]),
+        "tag" => has_any(args, &["-d", "-a", "-f", "--delete", "--force"]),
+        "remote" => has_any(args, &["add", "remove", "rename", "set-url", "set-head"]),
+        "config" => !has_any(args, &["--get", "--get-all", "--list", "-l", "--show-origin"]),
+        _ => false,
+    }
+}
+
+fn has_any(args: &[&str], needles: &[&str]) -> bool {
+    args.iter().any(|arg| needles.contains(arg))
+}
+
+/// Commands with no writes, no network, and no long-running side effects.
+/// Teammates run these without taking the shell lease.
+pub fn is_read_only(command: &str) -> bool {
+    if command.contains('>') || command.contains("<<") {
+        return false;
+    }
+    let segments = split_segments(command);
+    if segments.is_empty() {
+        return false;
+    }
+    segments.iter().all(|segment| {
+        let words: Vec<&str> = segment.split_whitespace().collect();
+        let mut index = 0;
+        while index < words.len() && words[index].contains('=') {
+            index += 1;
+        }
+        let Some(program) = words.get(index) else {
+            return true;
+        };
+        let program = program.rsplit('/').next().unwrap_or(program);
+        match program {
+            "git" => words.get(index + 1).is_some_and(|sub| {
+                matches!(
+                    *sub,
+                    "status"
+                        | "diff"
+                        | "log"
+                        | "show"
+                        | "branch"
+                        | "remote"
+                        | "rev-parse"
+                        | "describe"
+                        | "blame"
+                        | "ls-files"
+                        | "ls-tree"
+                        | "shortlog"
+                        | "tag"
+                ) && !writes_git(sub, &words[index + 2..])
+            }),
+            "cargo" => words.get(index + 1).is_some_and(|sub| {
+                matches!(
+                    *sub,
+                    "metadata" | "tree" | "--version" | "locate-project"
+                )
+            }),
+            _ => matches!(
+                program,
+                "ls" | "cat"
+                    | "head"
+                    | "tail"
+                    | "wc"
+                    | "pwd"
+                    | "echo"
+                    | "printf"
+                    | "which"
+                    | "whoami"
+                    | "date"
+                    | "uname"
+                    | "find"
+                    | "rg"
+                    | "grep"
+                    | "fd"
+                    | "sort"
+                    | "uniq"
+                    | "cut"
+                    | "tr"
+                    | "diff"
+                    | "stat"
+                    | "file"
+                    | "du"
+                    | "df"
+                    | "tree"
+                    | "bat"
+                    | "jq"
+            ),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +351,35 @@ mod tests {
     #[test]
     fn safe_dd_without_device_is_not_dangerous() {
         assert_ne!(classify("dd if=a.img of=b.img"), BashRisk::Dangerous);
+    }
+
+    #[test]
+    fn finds_git_calls_that_write() {
+        assert_eq!(
+            mutating_git("cargo test && git reset --hard").unwrap().subcommand,
+            "reset"
+        );
+        assert_eq!(
+            mutating_git("git -C /tmp/repo commit -m x").unwrap().subcommand,
+            "commit"
+        );
+        assert_eq!(mutating_git("git push origin HEAD").unwrap().subcommand, "push");
+        assert_eq!(mutating_git("git branch -D topic").unwrap().subcommand, "branch");
+        assert!(mutating_git("git status && git diff --stat").is_none());
+        assert!(mutating_git("git branch -a").is_none());
+        assert!(mutating_git("rg 'git reset' src").is_none());
+        assert_eq!(
+            mutating_git("bash -c 'git reset --hard'").unwrap().subcommand,
+            "reset"
+        );
+    }
+
+    #[test]
+    fn read_only_commands_are_recognised() {
+        assert!(is_read_only("ls -la && git status"));
+        assert!(is_read_only("rg foo src | head"));
+        assert!(!is_read_only("cargo build"));
+        assert!(!is_read_only("npm install"));
+        assert!(!is_read_only("echo hi > out.txt"));
     }
 }

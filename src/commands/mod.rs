@@ -25,7 +25,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Some(Command::Provider { command }) => provider::provider_command(command).await,
         Some(Command::Skill { command }) => skill::skill_command(&cli, command),
         Some(Command::Plugin { command }) => plugin::plugin_command(&cli, command),
-        Some(Command::Memory { command }) => memory::memory_command(&cli, command),
+        Some(Command::Memory { command, global }) => {
+            memory::memory_command(&cli, command, *global)
+        }
         Some(Command::Mcp { command }) => mcp::mcp_command(&cli, command).await,
         Some(Command::Version { json }) => version::version_command(*json),
         Some(Command::Update(args)) => update::update_command(args).await,

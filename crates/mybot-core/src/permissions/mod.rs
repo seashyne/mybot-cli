@@ -10,6 +10,21 @@ use tokio::sync::Mutex;
 use crate::config::{PermissionMode, Rule, RuleBehavior, RuleMatcher, SandboxMode};
 use bash_rules::BashRisk;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestScope {
+    #[default]
+    General,
+    /// No side effects; safe to auto-allow.
+    Read,
+    /// Writes inside the project.
+    Write,
+    /// Runs arbitrary code.
+    Execute,
+    /// Writes memory shared by every project.
+    GlobalWrite,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PermissionRequest {
     pub tool: String,
@@ -19,6 +34,9 @@ pub struct PermissionRequest {
     pub detail: String,
     /// Rule created when the user chooses "always allow".
     pub always_rule: Option<Rule>,
+    /// What the call is allowed to do; used by `auto_allows`.
+    #[serde(default)]
+    pub scope: RequestScope,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,11 +107,17 @@ impl PermissionEngine {
     }
 
     pub fn sandbox(&self) -> SandboxMode {
-        *self.sandbox.read().unwrap_or_else(|error| error.into_inner())
+        *self
+            .sandbox
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     pub fn set_sandbox(&self, mode: SandboxMode) {
-        *self.sandbox.write().unwrap_or_else(|error| error.into_inner()) = mode;
+        *self
+            .sandbox
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = mode;
     }
 
     pub fn rule_count(&self) -> usize {
@@ -134,10 +158,11 @@ impl PermissionEngine {
     async fn ask(&self, request: &PermissionRequest, prompter: &dyn Prompter) -> Decision {
         let decision = prompter.ask(request).await;
         if decision == Decision::AllowAlways
-            && let Some(rule) = &request.always_rule {
-                self.session_rules.lock().await.push(rule.clone());
-                let _ = rules::persist_rule(rule);
-            }
+            && let Some(rule) = &request.always_rule
+        {
+            self.session_rules.lock().await.push(rule.clone());
+            let _ = rules::persist_rule(rule);
+        }
         decision
     }
 
@@ -164,8 +189,12 @@ impl PermissionEngine {
             "bash" | "bg_start" => bash_rules::classify(&request.detail) == BashRisk::Safe,
             "bg_output" | "bg_stop" => true,
             "read" | "grep" | "glob" => tool_path.map(|p| is_inside(&self.cwd, p)).unwrap_or(true),
-            "write" | "edit" => tool_path.map(|p| is_inside(&self.cwd, p)).unwrap_or(false),
-            "todowrite" | "memory" | "backlog" => true,
+            "write" | "edit" | "edit_lines" => {
+                tool_path.map(|p| is_inside(&self.cwd, p)).unwrap_or(false)
+            }
+            "memory" => request.scope != RequestScope::GlobalWrite,
+            "script" => request.scope == RequestScope::Read,
+            "todowrite" | "backlog" | "suggest" => true,
             "agent" | "task_create" | "task_list" | "task_update" | "send_message"
             | "check_messages" | "spawn_teammate" => true,
             _ => false,
@@ -222,20 +251,36 @@ pub fn request_for(
     args: &serde_json::Value,
     cwd: &Path,
 ) -> PermissionRequest {
+    let action = args
+        .get("action")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    let scope = match tool {
+        "script" => match action {
+            "list" | "read" => RequestScope::Read,
+            "write" => RequestScope::Write,
+            "run" => RequestScope::Execute,
+            _ => RequestScope::General,
+        },
+        "memory"
+            if args.get("scope").and_then(|value| value.as_str()) == Some("global")
+                && matches!(action, "write" | "delete") =>
+        {
+            RequestScope::GlobalWrite
+        }
+        _ => RequestScope::General,
+    };
+
     let always_rule = match tool {
         "bash" | "bg_start" => {
-            let program = detail
-                .split_whitespace()
-                .next()
-                .unwrap_or("*")
-                .to_string();
+            let program = detail.split_whitespace().next().unwrap_or("*").to_string();
             Some(rules::allow_rule(
                 tool,
                 RuleMatcher::Command,
                 format!("{program} *"),
             ))
         }
-        "read" | "write" | "edit" | "glob" | "grep" => {
+        "read" | "write" | "edit" | "edit_lines" | "glob" | "grep" => {
             args.get("path").and_then(|v| v.as_str()).map(|path| {
                 let resolved = crate::tools::resolve_path(cwd, path);
                 let parent = resolved
@@ -245,9 +290,7 @@ pub fn request_for(
                 rules::allow_rule(tool, RuleMatcher::Path, format!("{parent}/*"))
             })
         }
-        _ if tool.starts_with("mcp__") => {
-            Some(rules::allow_rule(tool, RuleMatcher::Tool, ""))
-        }
+        _ if tool.starts_with("mcp__") => Some(rules::allow_rule(tool, RuleMatcher::Tool, "")),
         "task_create" | "task_list" | "task_update" | "send_message" | "check_messages"
         | "spawn_teammate" | "web_fetch" => Some(rules::allow_rule(tool, RuleMatcher::Tool, "")),
         _ => None,
@@ -258,99 +301,9 @@ pub fn request_for(
         summary,
         detail,
         always_rule,
+        scope,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::{PermissionMode, Rule};
-
-    fn engine(mode: PermissionMode) -> PermissionEngine {
-        PermissionEngine::new(mode, std::env::temp_dir(), Vec::new())
-    }
-
-    fn request(tool: &str, detail: &str) -> PermissionRequest {
-        PermissionRequest {
-            tool: tool.into(),
-            summary: detail.into(),
-            detail: detail.into(),
-            always_rule: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn auto_allows_safe_bash() {
-        let decision = engine(PermissionMode::Auto)
-            .check(&request("bash", "ls"), None, &DenyPrompter)
-            .await;
-        assert_eq!(decision, Decision::AllowOnce);
-    }
-
-    #[tokio::test]
-    async fn auto_denies_risky_bash_without_prompter() {
-        let decision = engine(PermissionMode::Auto)
-            .check(&request("bash", "npm install"), None, &DenyPrompter)
-            .await;
-        assert_eq!(decision, Decision::Deny);
-    }
-
-    #[tokio::test]
-    async fn hard_deny_beats_full_mode() {
-        let decision = engine(PermissionMode::Full)
-            .check(&request("bash", "rm -rf /"), None, &DenyPrompter)
-            .await;
-        assert_eq!(decision, Decision::Deny);
-    }
-
-    #[tokio::test]
-    async fn allow_rule_beats_ask_mode() {
-        let rules = vec![Rule {
-            tool: "bash".into(),
-            matcher: RuleMatcher::Command,
-            pattern: "npm *".into(),
-            behavior: RuleBehavior::Allow,
-        }];
-        let engine = PermissionEngine::new(PermissionMode::Ask, std::env::temp_dir(), rules);
-        let decision = engine
-            .check(&request("bash", "npm test"), None, &DenyPrompter)
-            .await;
-        assert_eq!(decision, Decision::AllowOnce);
-    }
-
-    #[tokio::test]
-    async fn deny_rule_beats_auto() {
-        let rules = vec![Rule {
-            tool: "bash".into(),
-            matcher: RuleMatcher::Command,
-            pattern: "ls*".into(),
-            behavior: RuleBehavior::Deny,
-        }];
-        let engine = PermissionEngine::new(PermissionMode::Auto, std::env::temp_dir(), rules);
-        let decision = engine
-            .check(&request("bash", "ls -la"), None, &DenyPrompter)
-            .await;
-        assert_eq!(decision, Decision::Deny);
-    }
-
-    #[tokio::test]
-    async fn switching_the_mode_takes_effect_immediately() {
-        let engine = engine(PermissionMode::Ask);
-        assert_eq!(engine.mode(), PermissionMode::Ask);
-
-        engine.set_mode(PermissionMode::Full);
-        let decision = engine
-            .check(&request("write", "notes.txt"), None, &DenyPrompter)
-            .await;
-        assert_eq!(engine.mode(), PermissionMode::Full);
-        assert_eq!(decision, Decision::AllowOnce);
-    }
-
-    #[test]
-    fn path_containment() {
-        let dir = tempfile::tempdir().unwrap();
-        let inside = dir.path().join("a/b.txt");
-        assert!(is_inside(dir.path(), &inside));
-        assert!(!is_inside(dir.path(), Path::new("/etc/passwd")));
-    }
-}
+mod tests;

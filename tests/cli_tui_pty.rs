@@ -30,6 +30,60 @@ async fn start_mock_server() -> String {
     format!("http://{address}/v1")
 }
 
+/// Turn 1 asks for `suggest`, turn 2 answers with plain text.
+async fn start_suggest_server() -> String {
+    let turns = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+    let handler = move || {
+        let turns = turns.clone();
+        async move {
+            let mut turn = turns.lock().unwrap();
+            *turn += 1;
+            let (delta, finish) = if *turn == 1 {
+                let arguments = serde_json::json!({
+                    "items": [
+                        {"title": "Add parser tests", "why": "no coverage", "priority": "high"},
+                        {"title": "Document the tool", "priority": "low"}
+                    ]
+                });
+                let delta = serde_json::json!({"tool_calls": [{
+                    "index": 0, "id": "call_suggest", "type": "function",
+                    "function": {"name": "suggest", "arguments": arguments.to_string()}
+                }]});
+                (delta, "tool_calls")
+            } else {
+                (serde_json::json!({"content": "Feature done."}), "stop")
+            };
+            let chunk = serde_json::json!({
+                "id": "chatcmpl-s",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]
+            });
+            ([("content-type", "text/event-stream")], format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+        }
+    };
+    let app = Router::new().route("/v1/chat/completions", post(handler));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    format!("http://{address}/v1")
+}
+
+fn find_file(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.file_name().and_then(|value| value.to_str()) == Some(name) {
+            return Some(path);
+        }
+        if path.is_dir()
+            && let Some(found) = find_file(&path, name)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
 struct Pty {
     master: std::fs::File,
     child: Child,
@@ -237,6 +291,101 @@ async fn tui_renders_welcome_palette_reply_and_exits_cleanly_in_pty() {
     );
 
     // Exit cleanly via `/quit`.
+    pty.send(b"/quit\r");
+    let status = pty.wait_exit(&mut screen, Duration::from_secs(5));
+    assert!(status.success(), "expected clean exit, got {status}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tui_shows_suggestions_and_next_adds_them_to_the_backlog() {
+    let base_url = start_suggest_server().await;
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let config = format!(
+        "default_provider = \"lmstudio\"\n\n[providers.lmstudio]\nkind = \"openai\"\nbase_url = \"{base_url}\"\nmodel = \"mock-gpt\"\nmax_tokens = 256\n"
+    );
+    std::fs::write(home.path().join("config.toml"), config).unwrap();
+
+    #[allow(deprecated)]
+    let bin = assert_cmd::cargo::cargo_bin("mybot");
+    let mut pty = Pty::spawn(&bin, home.path(), cwd.path());
+    let mut screen = String::new();
+
+    assert!(
+        pty.wait_for("Ask mybot anything", &mut screen, Duration::from_secs(5)),
+        "expected welcome screen in PTY, got:\n{}",
+        strip_ansi(&screen)
+    );
+
+    // The model calls `suggest`; the panel must appear above the composer.
+    pty.send(b"finish the feature\r");
+    assert!(
+        pty.wait_for("1. Add parser tests", &mut screen, Duration::from_secs(15)),
+        "expected the suggestion item, got:\n{}",
+        strip_ansi(&screen)
+    );
+    assert!(
+        pty.wait_for("next · /next all", &mut screen, Duration::from_secs(5)),
+        "expected the next panel, got:\n{}",
+        strip_ansi(&screen)
+    );
+    assert!(
+        pty.wait_for("Feature done.", &mut screen, Duration::from_secs(5)),
+        "expected the final reply, got:\n{}",
+        strip_ansi(&screen)
+    );
+    let text = strip_ansi(&screen);
+    assert!(text.contains("no coverage"), "screen:\n{text}");
+    assert!(text.contains("2. Document the tool"), "screen:\n{text}");
+
+    // `/next` lists what was proposed.
+    screen.clear();
+    pty.send(b"/next\r");
+    assert!(
+        pty.wait_for(
+            "next steps · /next all adds every item",
+            &mut screen,
+            Duration::from_secs(3)
+        ),
+        "expected /next listing, got:\n{}",
+        strip_ansi(&screen)
+    );
+
+    // `/next all` moves both items into the durable backlog.
+    screen.clear();
+    pty.send(b"/next all\r");
+    assert!(
+        pty.wait_for("added 2 task(s) to the backlog", &mut screen, Duration::from_secs(3)),
+        "expected the add confirmation, got:\n{}",
+        strip_ansi(&screen)
+    );
+
+    // The list is cleared, so a second `/next` has nothing to show.
+    screen.clear();
+    pty.send(b"/next\r");
+    assert!(
+        pty.wait_for("no next-step suggestions", &mut screen, Duration::from_secs(3)),
+        "expected an empty list, got:\n{}",
+        strip_ansi(&screen)
+    );
+
+    // `/tasks` shows both items, and the file is on disk.
+    screen.clear();
+    pty.send(b"/tasks\r");
+    assert!(
+        pty.wait_for("project backlog", &mut screen, Duration::from_secs(3)),
+        "expected the backlog listing, got:\n{}",
+        strip_ansi(&screen)
+    );
+    let text = strip_ansi(&screen);
+    assert!(text.contains("Add parser tests"), "screen:\n{text}");
+    assert!(text.contains("Document the tool"), "screen:\n{text}");
+
+    let tasks = find_file(home.path(), "tasks.json").expect("tasks.json was not written");
+    let stored = std::fs::read_to_string(tasks).unwrap();
+    assert!(stored.contains("Add parser tests"), "tasks.json:\n{stored}");
+    assert!(stored.contains("Document the tool"), "tasks.json:\n{stored}");
+
     pty.send(b"/quit\r");
     let status = pty.wait_exit(&mut screen, Duration::from_secs(5));
     assert!(status.success(), "expected clean exit, got {status}");

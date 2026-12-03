@@ -88,6 +88,7 @@ fn permission_modal_answers_allow() {
             summary: "run ls".into(),
             detail: "ls".into(),
             always_rule: None,
+            scope: crate::permissions::RequestScope::General,
         },
         tx,
     );
@@ -111,6 +112,7 @@ fn permission_modal_denies_on_escape() {
             summary: "run rm".into(),
             detail: "rm x".into(),
             always_rule: None,
+            scope: crate::permissions::RequestScope::General,
         },
         tx,
     );
@@ -132,10 +134,16 @@ fn retry_event_shows_transient_info() {
         error: "HTTP 429: slow down".into(),
     });
 
-    let (text, _) = app.info.clone().expect("retry should set the status message");
+    let (text, _) = app
+        .info
+        .clone()
+        .expect("retry should set the status message");
     assert!(text.contains("retrying 1/2"), "got {text}");
     assert!(text.contains("HTTP 429"), "got {text}");
-    assert!(app.transcript.is_empty(), "retries must not clutter the transcript");
+    assert!(
+        app.transcript.is_empty(),
+        "retries must not clutter the transcript"
+    );
 }
 
 #[test]

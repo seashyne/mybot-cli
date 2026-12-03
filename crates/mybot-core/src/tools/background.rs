@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use super::bash::kill_process_group;
+use super::exec::kill_process_group;
 use super::{ExecutionMode, Tool, ToolCtx, ToolOutput, arg_str, arg_u64};
 
 const MAX_BUFFER_LINES: usize = 500;
@@ -52,7 +52,15 @@ impl BackgroundManager {
     }
 
     fn start(&self, command: &str, ctx: &ToolCtx) -> Result<(String, Option<u32>), String> {
+        let policy = ctx.files.as_ref().and_then(|guard| guard.bash_policy());
+        if let Some(policy) = policy {
+            policy.check(command)?;
+        }
         let mut cmd = super::sandbox::build_command(command, &ctx.cwd, ctx.sandbox)?;
+        if let Some(policy) = policy {
+            cmd.env("MYBOT_AGENT", &policy.agent)
+                .env("TMPDIR", policy.tmpdir());
+        }
         let mut child = cmd
             .spawn()
             .map_err(|error| format!("cannot spawn background shell: {error}"))?;

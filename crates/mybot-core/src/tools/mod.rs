@@ -4,13 +4,21 @@ pub mod bash;
 pub mod checkpoint;
 pub mod diff;
 pub mod edit;
+pub mod edit_lines;
 pub mod edit_match;
+pub mod exec;
+pub mod fs_atomic;
 pub mod glob;
 pub mod grep;
 pub mod memory;
+pub mod outline;
+pub mod patch;
+pub mod patch_apply;
 pub mod read;
 pub mod sandbox;
+pub mod script;
 pub mod skill;
+pub mod suggest;
 pub mod todo;
 pub mod truncate;
 pub mod web;
@@ -70,6 +78,9 @@ pub struct ToolCtx {
     pub cwd: PathBuf,
     pub cancel: CancellationToken,
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
+    pub suggestions: Arc<Mutex<Vec<crate::suggest::Suggestion>>>,
+    /// Shared file claims and read stamps, when another agent may write too.
+    pub files: Option<Arc<crate::claims::FileGuard>>,
     pub checkpoints: checkpoint::CheckpointStore,
     pub sandbox: crate::config::SandboxMode,
 }
@@ -81,6 +92,8 @@ impl ToolCtx {
             cwd,
             cancel: CancellationToken::new(),
             todos: Arc::new(Mutex::new(Vec::new())),
+            suggestions: Arc::new(Mutex::new(Vec::new())),
+            files: None,
             checkpoints: checkpoint::CheckpointStore::new(),
             sandbox: crate::config::SandboxMode::Auto,
         }
@@ -107,10 +120,7 @@ pub trait Tool: Send + Sync {
 
     /// One-line human summary used by permission prompts and the transcript.
     fn summary(&self, args: &Value) -> String {
-        let path = args
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let path = args.get("path").and_then(Value::as_str).unwrap_or_default();
         if path.is_empty() {
             self.name().to_string()
         } else {
@@ -120,9 +130,7 @@ pub trait Tool: Send + Sync {
 
     /// File path touched by this call, if any (used for path permission checks).
     fn path_arg(&self, args: &Value) -> Option<String> {
-        args.get("path")
-            .and_then(Value::as_str)
-            .map(str::to_string)
+        args.get("path").and_then(Value::as_str).map(str::to_string)
     }
 }
 
@@ -142,12 +150,16 @@ impl ToolRegistry {
         registry.register(Arc::new(read::ReadTool));
         registry.register(Arc::new(write::WriteTool));
         registry.register(Arc::new(edit::EditTool));
+        registry.register(Arc::new(edit_lines::EditLinesTool));
+        registry.register(Arc::new(patch::PatchTool));
         registry.register(Arc::new(bash::BashTool));
         registry.register(Arc::new(glob::GlobTool));
         registry.register(Arc::new(grep::GrepTool));
         registry.register(Arc::new(todo::TodoWriteTool));
+        registry.register(Arc::new(suggest::SuggestTool));
         registry.register(Arc::new(backlog::BacklogTool::new()));
         registry.register(Arc::new(memory::MemoryTool::new()));
+        registry.register(Arc::new(script::ScriptTool));
         registry.register(Arc::new(web::WebFetchTool));
         let bg = background::BackgroundManager::new();
         registry.register(Arc::new(background::BgStartTool(bg.clone())));
@@ -202,9 +214,10 @@ pub fn resolve_path(cwd: &Path, raw: &str) -> PathBuf {
         return dirs::home_dir().unwrap_or_else(|| cwd.to_path_buf());
     }
     if let Some(rest) = raw.strip_prefix("~/")
-        && let Some(home) = dirs::home_dir() {
-            return home.join(rest);
-        }
+        && let Some(home) = dirs::home_dir()
+    {
+        return home.join(rest);
+    }
     let path = Path::new(raw);
     if path.is_absolute() {
         path.to_path_buf()

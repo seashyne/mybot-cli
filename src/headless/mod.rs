@@ -42,8 +42,9 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         Arc::from(providers::build(&resolved)?);
 
     let skills = Arc::new(crate::skills::SkillSet::discover(&cwd));
-    let memory = crate::memory::MemoryStore::load(&cwd);
+    let (global_memory, memory) = crate::memory::MemoryStore::prompt_blocks(&cwd);
     let backlog = crate::backlog::BacklogStore::load(&cwd);
+    let scripts = crate::scripts::ScriptSet::discover(&cwd);
     let mcp = Arc::new(crate::mcp::McpManager::start(&cwd).await);
     for warning in mcp.warnings() {
         eprintln!("mybot: mcp: {warning}");
@@ -58,7 +59,9 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         system_override: options.system_override.clone(),
         append,
         skills: skills.prompt_block(),
-        memory: memory.prompt_block(),
+        memory,
+        global_memory,
+        scripts: scripts.prompt_block(),
         backlog: backlog.prompt_block(),
         agents: agents.prompt_block(),
     });
@@ -70,6 +73,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
     let session = open_session(&options, &cwd, &resolved.name, &resolved.model)?;
     let messages = session.messages.clone();
     let initial_todos = session.todos.clone();
+    let initial_suggestions = session.suggestions.clone();
     let session = Arc::new(Mutex::new(session));
 
     let permissions = Arc::new(PermissionEngine::with_sandbox(
@@ -81,6 +85,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
     let prompter: Arc<dyn Prompter> = Arc::new(DenyPrompter);
     let retry = providers::RetryPolicy::from_resolved(&resolved);
 
+    let files = crate::claims::Shared::at(&cwd);
     let runtime = Arc::new(crate::subagents::AgentRuntime {
         provider: provider.clone(),
         config: Some(Arc::new(std::sync::RwLock::new(config))),
@@ -95,6 +100,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         skills: skills.clone(),
         mcp: Some(mcp),
         agents,
+        files: files.clone(),
     });
     registry.register(Arc::new(crate::subagents::AgentTool::new(runtime)));
 
@@ -112,10 +118,12 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         session: Some(session),
         messages,
         initial_todos,
+        initial_suggestions,
         retry,
     };
 
-    let agent = Agent::new(agent_options);
+    let mut agent = Agent::new(agent_options);
+    agent.set_file_claims(crate::claims::FileGuard::new(files, "lead"));
     let (tx, rx) = mpsc::channel(256);
     let cancel = CancellationToken::new();
 
@@ -355,6 +363,9 @@ fn event_to_json(event: &AgentEvent) -> Option<serde_json::Value> {
             json!({"type": "done", "stopReason": format!("{stop_reason:?}")})
         }
         AgentEvent::Todos(todos) => json!({"type": "todos", "todos": todos}),
+        AgentEvent::Suggestions(suggestions) => {
+            json!({"type": "suggestions", "suggestions": suggestions})
+        }
         AgentEvent::Team(snapshot) => json!({"type": "team", "team": snapshot}),
         AgentEvent::Error(message) => json!({"type": "error", "message": message}),
     };

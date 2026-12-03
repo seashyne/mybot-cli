@@ -1,11 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  BacklogItem,
   Bootstrap,
   Message,
   ModelChoice,
   ProviderModels,
   SessionHeader,
   StreamEvent,
+  Suggestion,
   TodoItem,
 } from "./types";
 
@@ -75,13 +77,35 @@ export async function switchModel(session: string, model: string): Promise<Model
 
 export async function sessionMessages(
   id: string,
-): Promise<{ provider: string; model: string; messages: Message[]; todos: TodoItem[] }> {
+): Promise<{
+  provider: string;
+  model: string;
+  messages: Message[];
+  todos: TodoItem[];
+  suggestions: Suggestion[];
+}> {
   return request<{
     provider: string;
     model: string;
     messages: Message[];
     todos: TodoItem[];
+    suggestions: Suggestion[];
   }>(`/api/sessions/${id}`);
+}
+
+/// Adds suggested tasks to the project backlog and clears them from the session.
+export async function addToBacklog(
+  session: string,
+  items: Suggestion[],
+): Promise<BacklogItem[]> {
+  const body = await request<{ items: BacklogItem[] }>("/api/backlog", {
+    method: "POST",
+    body: JSON.stringify({
+      session,
+      items: items.map((item) => ({ content: item.title, priority: item.priority })),
+    }),
+  });
+  return body.items;
 }
 
 export async function answerApproval(id: string, decision: string): Promise<void> {

@@ -495,6 +495,7 @@ mybot provider remove local
 | `/memory` | แสดงรายการบันทึก; `/memory show <name>`, `/memory delete <name>` |
 | `/remember <text>` | บันทึกโน้ตโปรเจกต์อย่างเร็ว |
 | `/tasks` หรือ `/backlog` | ดู/เพิ่ม/มาร์กงานใน backlog ของโปรเจกต์ (`add`, `start`, `done`, `reopen`, `rm`, `clear`) |
+| `/next` | ดูงานถัดไปที่โมเดลเสนอ; `/next all` เพิ่มทั้งหมดเข้า backlog, `/next <n>` เพิ่มข้อที่ n, `/next clear` ล้าง |
 | `/mcp` | แสดง MCP servers และ tools ที่เชื่อมได้ |
 | `/team` | แสดงกระดานงานและสมาชิกในทีม |
 | `/init` | สร้าง `AGENTS.md` ในโฟลเดอร์ปัจจุบัน |
@@ -534,9 +535,11 @@ mybot provider remove local
 
 | Tool | หน้าที่ | ขีดจำกัดโดยประมาณ |
 | --- | --- | --- |
-| `read` | อ่านไฟล์พร้อมเลขบรรทัด | 2,000 บรรทัด หรือ 50 KB ต่อครั้ง |
-| `write` | สร้าง/เขียนทับไฟล์ทั้งไฟล์ | สร้าง parent directory ให้ |
+| `read` | อ่านไฟล์พร้อมเลขบรรทัด; `mode: "outline"` อ่านเฉพาะโครงสร้าง | 2,000 บรรทัด หรือ 50 KB ต่อครั้ง; ไฟล์ใหญ่สุด 8 MB |
+| `write` | สร้าง/เขียนทับไฟล์ทั้งไฟล์; `append: true` ต่อท้าย | เขียนแบบ atomic, สร้าง parent directory ให้ |
 | `edit` | แทนข้อความแบบ exact match | ต้อง match ไม่ซ้ำ; มี fuzzy fallback |
+| `edit_lines` | แทนทั้งช่วงบรรทัดด้วยเลขบรรทัด (1-based) | ใส่ `expectedText` กันเลขบรรทัดเลื่อน; แก้จากล่างขึ้นบน |
+| `patch` | apply unified diff หลายไฟล์ | ตรวจทุก hunk ก่อน; ถ้าผิดแม้จุดเดียวไม่เขียนเลย |
 | `bash` | รันคำสั่งใน project | timeout 120s (สูงสุด 300s), ปิดเน็ตได้ใน `/sandbox strict` |
 | `bg_start` / `bg_output` / `bg_stop` | เปิด อ่าน log และหยุดโปรเซสเบื้องหลัง (dev server, watcher) | เก็บ log ล่าสุด 500 บรรทัด, ปิดอัตโนมัติเมื่อออก |
 | `grep` | ค้นหาเนื้อหาไฟล์ | 100 matches (สูงสุด 1,000), 16 KB output |
@@ -544,11 +547,12 @@ mybot provider remove local
 | `web_fetch` | ดึงเนื้อหาหน้าเว็บ http/https (ตัด HTML และบล็อก private/local IP ป้องกัน SSRF) | 32 KB (สูงสุด 128 KB) |
 | `todowrite` | จัดการ todo list | แสดงใน TUI |
 | `skill` | โหลด skill ตามชื่อ | ตามเนื้อหาใน SKILL.md |
-| `memory` | อ่าน/เขียนบันทึกโปรเจกต์ | list/read/write/delete |
+| `script` | list/read/write/run script module | รันผ่าน sandbox เดียวกับ `bash`; `run` ต้องขออนุญาต |
+| `memory` | อ่าน/เขียนบันทึก (`scope`: project/global) | list/read/write/delete |
 | `agent` | มอบงานให้ sub-agent | สูงสุด 24 model turns |
 | `mcp__*` | tool จาก MCP server | ตามที่ server กำหนด |
 | `task_create` / `task_list` / `task_update` | กระดานงานของทีม | ใช้ร่วมกับ teammate |
-| `spawn_teammate` | เปิด teammate ทำงานเบื้องหลัง (รองรับ `isolate: true` แยก git worktree) | สูงสุด 32 model turns |
+| `spawn_teammate` | เปิด teammate ทำงานเบื้องหลัง (บังคับแยก git worktree อัตโนมัติถ้า tools เขียนไฟล์ได้) | สูงสุด 32 model turns |
 | `send_message` / `check_messages` | กล่องข้อความในทีม | `wait_secs` 0-300 |
 
 ### Lifecycle Hooks (`hooks.toml`)
@@ -566,26 +570,62 @@ command = "rustfmt \"$MYBOT_HOOK_PATH\" 2>/dev/null || true"
 command = "echo done"
 ```
 
-- `read` ให้เลขบรรทัดและตัดบรรทัดที่ยาวเกิน 2,000 ตัวอักษร
+- `read` ให้เลขบรรทัดและตัดบรรทัดที่ยาวเกิน 2,000 ตัวอักษร; `mode: "outline"`
+  อ่านเฉพาะ symbol/heading/key/column เหมาะกับไฟล์ใหญ่และประหยัด token
 - `edit` ปฏิเสธถ้า match หลายที่ เพื่อไม่แก้ผิดตำแหน่ง
+- `edit_lines` แก้เป็นช่วงบรรทัด (1-based) พร้อม `expectedText` กันตำแหน่งเลื่อน
+- `patch` apply unified diff หลายไฟล์แบบ all-or-nothing และไม่เขียนนอก project
+- `write` เขียนแบบ atomic; `append: true` ต่อท้ายไฟล์โดยไม่เขียนใหม่ทั้งไฟล์
 - `bash` รวม stdout/stderr, บอก exit code และเวลาเมื่อเกิน 1 วินาที
 - output ที่ยาวเกิน 22 KB จะถูกเก็บหัว+ท้าย และบันทึกไฟล์เต็มไว้ให้
 
+### Script modules (`script`)
+
+สคริปต์ที่ใช้ซ้ำได้เก็บเป็นโมดูล (โฟลเดอร์) แบบเดียวกับ skill:
+
+```
+~/.mybot/scripts/<name>/SCRIPT.md          # ใช้ได้ทุกโปรเจกต์
+<project>/.mybot/scripts/<name>/SCRIPT.md  # เฉพาะโปรเจกต์นี้ (ชนะถ้าชื่อซ้ำ)
+```
+
+`SCRIPT.md` มี frontmatter `name`, `description`, `entry`, `timeout`
+ส่วนนามสกุลของ entry เลือก interpreter เอง (`main.sh` → bash, `main.py` →
+python3, `main.js`/`main.ts` → node) ถ้าไม่ระบุ `entry` จะหา
+`main.sh`, `main.py`, `main.js`, `main.ts` ตามลำดับ
+
+โมดูลทั้งหมดถูกใส่ใน system prompt เป็น `<scripts>` โมเดลเรียก tool `script`:
+
+- `list` / `read <name>` — ดูรายการหรืออ่านโค้ด (ตัดที่ 32 KB)
+- `write <name> content=...` — สร้าง/แทนที่โมดูล (scope `project` หรือ `user`)
+- `run <name> [args]` — รันใน project ผ่าน sandbox เดียวกับ `bash`
+
+`script run` ต้องขออนุญาตทุกครั้ง เพราะเป็นโค้ดที่รันได้จริง
+
+หมายเหตุ: sub-agent ที่ไม่ได้ระบุ `tools:` จะเห็น tool ใหม่ทั้งหมด (รวม
+`edit_lines`, `patch`, `script`) แต่ permission ยังกัน `script run` และ `patch`
+ไว้เหมือนเดิม
+
 ---
 
-## 9. Memory (ความจำโปรเจกต์)
+## 9. Memory (ความจำโปรเจกต์และ global)
 
 mybot เก็บบันทึกระยะยาวแยกตามโปรเจกต์ไว้ที่
 `~/.mybot/memory/<project>-<hash>/` เพื่อให้ session ใหม่จำ decisions และ
 ข้อจำกัดของโปรเจกต์ได้โดยไม่ต้องเล่าใหม่
 
+บันทึกที่ใช้ร่วมทุกโปรเจกต์เก็บที่ `~/.mybot/memory/global/` และถูกใส่ใน
+system prompt เป็น `<global-memory>` ก่อน `<memory>` ของโปรเจกต์
+
 - หนึ่งบันทึก = หนึ่งไฟล์ `.md` พร้อม frontmatter: `name`, `title`,
   `description`, `type`, `updated`
 - `type` เป็นหนึ่งใน `user`, `feedback`, `project`, `reference`
-- `MEMORY.md` คือ index ที่ถูกใส่ใน system prompt อัตโนมัติ (ไม่เกิน 8 KB)
-- โมเดลอ่าน/เขียนผ่าน tool `memory` (action: `list`, `read`, `write`, `delete`)
-- ใน TUI ใช้ `/memory` ดูรายการ, `/memory show <name>`, `/memory delete <name>`
-  และ `/remember <ข้อความ>` สำหรับบันทึกเร็ว
+- `MEMORY.md` คือ index ที่ถูกใส่ใน system prompt อัตโนมัติ (โปรเจกต์ไม่เกิน 8 KB,
+  global ไม่เกิน 4 KB)
+- โมเดลอ่าน/เขียนผ่าน tool `memory` (action: `list`, `read`, `write`, `delete`;
+  `scope`: `project` หรือ `global`)
+- ใน TUI ใช้ `/memory` ดูรายการ, `/memory --global` ดูของ global,
+  `/memory show <name>`, `/memory delete <name>` และ `/remember [--global] <ข้อความ>`
+- จาก CLI: `mybot memory list` หรือ `mybot memory --global list`
 
 ข้อควรระวัง: อย่าเก็บ API key, token, รหัสผ่าน หรือข้อมูลส่วนตัวลงใน memory
 เพราะเนื้อหาจะถูกส่งให้โมเดลทุกครั้งที่เริ่ม session
@@ -611,6 +651,23 @@ mybot เก็บบันทึกระยะยาวแยกตามโ�
 /tasks rm <id>          # ลบ
 /tasks clear            # ลบงานที่เสร็จแล้วทั้งหมด
 ```
+
+### งานถัดไปที่โมเดลเสนอ (`suggest`)
+
+เมื่อทำงานชิ้นหนึ่งเสร็จและตรวจสอบแล้ว โมเดลจะเรียก tool `suggest` เพื่อเสนอ
+2–3 งานถัดไป รายการจะแสดงในแผง `next` เหนือช่องพิมพ์ (และในแอป Desktop)
+ถูกบันทึกลง session ledger เป็น entry `suggestions` จึงกลับมาแสดงอีกครั้งเมื่อ
+`/resume` ยังไม่นับเป็นงานจนกว่าคุณจะรับเข้า backlog:
+
+```
+/next                   # ดูรายการที่เสนอ
+/next all               # เพิ่มทั้งหมดเข้า backlog
+/next 1                 # เพิ่มเฉพาะข้อแรก
+/next clear             # ล้างรายการ
+```
+
+ระบบใส่ `<suggestions>` ใน system prompt เพื่อให้โมเดลรู้ว่าตนเสนออะไรไปแล้ว
+และจะไม่เสนอซ้ำในเทิร์นถัดไป
 
 ---
 
@@ -689,6 +746,7 @@ You are a careful reviewer. Report findings as path:line.
 | `task_list` | ดูกระดานทั้งหมด |
 | `task_update` | เปลี่ยน status (`pending`, `in_progress`, `completed`) หรือ owner |
 | `spawn_teammate` | เปิด teammate พร้อมชื่อ, role, prompt, tool subset, `model` (API แยก) และ `isolate` (git worktree แยก) |
+| `merge_worktree` | commit worktree ของ teammate แล้ว merge เข้า branch ปัจจุบันหลัง lead review รายงานแล้ว |
 | `send_message` | ส่งข้อความถึง `lead` หรือ teammate คนอื่น |
 | `check_messages` | อ่าน inbox; ใส่ `wait_secs` เพื่อรอ teammate ทุกคนเสร็จก่อน |
 
@@ -702,6 +760,32 @@ You are a careful reviewer. Report findings as path:line.
 
 ระหว่างที่ทีมทำงาน TUI จะแสดงแผง `team` เหนือช่องพิมพ์ พร้อมสถานะ, โมเดลที่ใช้,
 และ tool ล่าสุดของแต่ละคน และ `/team` พิมพ์กระดานเต็ม
+
+### การแก้ไฟล์พร้อมกัน
+
+- teammate ที่ `tools` เขียนไฟล์ได้ (`write`, `edit`, `edit_lines`, `patch`,
+  `bash`, `script`, `bg_start` หรือไม่ระบุ tools เลย) จะถูกบังคับให้รันใน
+  git worktree แยกอัตโนมัติ แม้ไม่ใส่ `isolate` — แต่ละคนจึงแก้ไฟล์ชนกันไม่ได้
+  การเปลี่ยนแปลงอยู่ใน worktree นั้น รายงานจะแนบ `git status` และ `diff --stat`
+  ให้ lead review แล้วเรียก `merge_worktree` ตามชื่อ teammate เพื่อ commit และ
+  merge เข้า branch ปัจจุบัน (`git merge --no-ff`); ถ้า conflict จะ abort ให้
+  อัตโนมัติและเก็บ worktree ไว้พร้อมบอกชื่อไฟล์ที่ชน
+- ถ้าโปรเจกต์ไม่ใช่ git repository จะไม่มี worktree ให้แยก teammate ที่เขียนไฟล์ได้
+  จะใช้ checkout ร่วมกันและพึ่งการจองไฟล์ จึงควรแบ่งไฟล์ให้แต่ละคนไม่ทับกัน
+- ใน checkout เดียวกัน lead, sub-agent และ teammate ที่ไม่ได้แยก worktree
+  ใช้ทะเบียนจองไฟล์ร่วมกัน: เขียนทับไฟล์ที่คนอื่นถืออยู่จะถูกปฏิเสธพร้อมชื่อ
+  (`... is being edited by @parser-pro`) และการเขียนทับไฟล์ที่เปลี่ยนไปหลังอ่าน
+  จะ error ว่า `changed on disk since you read it (last edited by @...)`
+  การจองจะถูกปล่อยเมื่อเทิร์นของเจ้าของจบ
+- การจองไฟล์ถูก mirror ไปที่ `$MYBOT_HOME/claims/<repo>/` ทำให้ mybot อีกหน้าต่าง
+  ที่เปิดโปรเจกต์เดียวกันเห็น lock เดียวกัน; record ของ process ที่ตายแล้วถือว่า
+  stale และถูกล้าง
+- bash ของ teammate ถูกคุมเข้มขึ้น: คำสั่งที่ไม่ใช่ read-only ล้วนต้องถือ lease
+  ต่อ checkout (mirror ลงดิสก์ให้หน้าต่างอื่นด้วย) จึงไม่มี build, migration หรือ
+  การ bind port พร้อมกัน; teammate แก้ประวัติ git ของ checkout ร่วมไม่ได้ และ
+  `git push` ไม่ได้ (ให้ lead ทำ) พร้อมได้ `TMPDIR` และ `MYBOT_AGENT` แยกต่อคน
+- `/team` และ `task_list` แสดงไฟล์ที่กำลังถูกแก้อยู่ และรายชื่อ teammate ที่รอ merge
+  จึงรู้ได้ว่าใครทำอะไรอยู่
 
 ข้อควรระวัง: teammate แต่ละคนคือบทสนทนาโมเดลแยก จึงมีค่าใช้จ่ายเพิ่ม ควรใช้
 เมื่องานแยกส่วนได้จริงและมีประโยชน์จากการทำพร้อมกัน

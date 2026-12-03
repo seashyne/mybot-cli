@@ -62,7 +62,7 @@ fn clean_line_numbers(edit: &Edit) -> Edit {
     }
 }
 
-fn strip_read_gutter(text: &str) -> (String, bool) {
+pub(crate) fn strip_read_gutter(text: &str) -> (String, bool) {
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
         return (text.to_string(), false);

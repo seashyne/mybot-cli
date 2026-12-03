@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 
 use super::truncate::truncate_line;
-use super::{ExecutionMode, Tool, ToolCtx, ToolOutput, arg_str, arg_u64, display_path, resolve_path};
+use super::{
+    ExecutionMode, Tool, ToolCtx, ToolOutput, arg_str, arg_u64, display_path, resolve_path,
+};
 
 pub struct ReadTool;
 
@@ -10,6 +12,7 @@ const MAX_LINES: usize = 2000;
 const MAX_BYTES: usize = 50 * 1024;
 const MAX_LINE_CHARS: usize = 2000;
 const BINARY_SNIFF: usize = 8192;
+const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[async_trait]
 impl Tool for ReadTool {
@@ -18,7 +21,7 @@ impl Tool for ReadTool {
     }
 
     fn description(&self) -> &'static str {
-        "Read a text file from the filesystem. Output is line-numbered (N→text). Use offset and limit to page through large files."
+        "Read a text file from the filesystem. Output is line-numbered (N→text). Use offset and limit to page through large files, or mode=\"outline\" for a cheap symbol/key map."
     }
 
     fn schema(&self) -> Value {
@@ -28,6 +31,11 @@ impl Tool for ReadTool {
                 "path": {
                     "type": "string",
                     "description": "File path: relative to the working directory, absolute, or ~/..."
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["lines", "outline"],
+                    "description": "lines (default) or outline for symbols, headings, keys, or columns"
                 },
                 "offset": {
                     "type": "integer",
@@ -55,6 +63,26 @@ impl Tool for ReadTool {
             return read_directory(&ctx.cwd, &path);
         }
 
+        let mode = arg_str(args, "mode").unwrap_or("lines");
+        if !matches!(mode, "lines" | "outline") {
+            return ToolOutput::error(format!("unknown mode '{mode}' (expected lines or outline)"));
+        }
+
+        let size = match tokio::fs::metadata(&path).await {
+            Ok(metadata) => metadata.len(),
+            Err(error) => {
+                return ToolOutput::error(format!("cannot read {}: {error}", path.display()));
+            }
+        };
+        if size > MAX_FILE_BYTES {
+            return ToolOutput::error(format!(
+                "{} is {} bytes (over the {} MiB limit); use mode=outline or grep",
+                display_path(&ctx.cwd, &path),
+                size,
+                MAX_FILE_BYTES / (1024 * 1024)
+            ));
+        }
+
         let bytes = match tokio::fs::read(&path).await {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -71,6 +99,12 @@ impl Tool for ReadTool {
         }
 
         let text = String::from_utf8_lossy(&bytes);
+        if let Some(files) = &ctx.files {
+            files.note_read(&path).await;
+        }
+        if mode == "outline" {
+            return ToolOutput::ok(super::outline::render(&path, &text));
+        }
         let total_lines = text.lines().count();
         let offset = arg_u64(args, "offset").unwrap_or(1).max(1) as usize;
         let limit = arg_u64(args, "limit")
@@ -109,10 +143,7 @@ impl Tool for ReadTool {
         }
 
         if out.is_empty() {
-            return ToolOutput::ok(format!(
-                "{} is empty",
-                display_path(&ctx.cwd, &path)
-            ));
+            return ToolOutput::ok(format!("{} is empty", display_path(&ctx.cwd, &path)));
         }
 
         if truncated {
@@ -145,10 +176,7 @@ fn read_directory(cwd: &std::path::Path, dir: &std::path::Path) -> ToolOutput {
         .collect();
     names.sort();
     let total = names.len();
-    let mut out = format!(
-        "Directory {} ({total} entries):\n",
-        display_path(cwd, dir)
-    );
+    let mut out = format!("Directory {} ({total} entries):\n", display_path(cwd, dir));
     for (idx, name) in names.into_iter().take(200).enumerate() {
         out.push_str(&format!("{}→{name}\n", idx + 1));
     }
@@ -170,6 +198,8 @@ mod tests {
             cwd: dir.to_path_buf(),
             cancel: CancellationToken::new(),
             todos: Arc::new(Mutex::new(Vec::new())),
+            suggestions: Arc::new(Mutex::new(Vec::new())),
+            files: None,
             checkpoints: crate::tools::checkpoint::CheckpointStore::new(),
             sandbox: crate::config::SandboxMode::Auto,
         }
@@ -192,7 +222,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), "1\n2\n3\n4\n5\n").unwrap();
         let out = ReadTool
-            .execute(&json!({"path": "a.txt", "offset": 2, "limit": 2}), &ctx(dir.path()))
+            .execute(
+                &json!({"path": "a.txt", "offset": 2, "limit": 2}),
+                &ctx(dir.path()),
+            )
             .await;
         assert!(out.content.contains("2→2"));
         assert!(out.content.contains("3→3"));
@@ -215,6 +248,31 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let out = ReadTool
             .execute(&json!({"path": "nope.txt"}), &ctx(dir.path()))
+            .await;
+        assert!(out.is_error);
+    }
+
+    #[tokio::test]
+    async fn outline_mode_returns_symbols() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.rs"), "fn main() {}\n\nstruct Thing;\n").unwrap();
+        let out = ReadTool
+            .execute(
+                &json!({"path": "a.rs", "mode": "outline"}),
+                &ctx(dir.path()),
+            )
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(out.content.contains("1→fn main() {}"));
+        assert!(out.content.contains("3→struct Thing;"));
+    }
+
+    #[tokio::test]
+    async fn rejects_unknown_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+        let out = ReadTool
+            .execute(&json!({"path": "a.txt", "mode": "wat"}), &ctx(dir.path()))
             .await;
         assert!(out.is_error);
     }

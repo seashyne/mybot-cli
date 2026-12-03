@@ -23,13 +23,6 @@ impl MemoryTool {
             root: Some(root.into()),
         }
     }
-
-    fn store(&self, ctx: &ToolCtx) -> MemoryStore {
-        match &self.root {
-            Some(root) => MemoryStore::load_from(root.clone()),
-            None => MemoryStore::load(&ctx.cwd),
-        }
-    }
 }
 
 impl Default for MemoryTool {
@@ -45,7 +38,7 @@ impl Tool for MemoryTool {
     }
 
     fn description(&self) -> &'static str {
-        "Read and update durable project memory. Use it to list entries, read one, save a decision or preference that should survive future sessions, or delete an outdated entry. Never store secrets, keys, or tokens."
+        "Read and update durable memory. Project scope is private to the working directory; global scope is shared by every project. Use it to list entries, read one, save a decision or preference that should survive future sessions, or delete an outdated entry. Never store secrets, keys, or tokens."
     }
 
     fn schema(&self) -> Value {
@@ -56,6 +49,11 @@ impl Tool for MemoryTool {
                     "type": "string",
                     "enum": ["list", "read", "write", "delete"],
                     "description": "list (default), read one entry, write/replace one entry, or delete one entry"
+                },
+                "scope": {
+                    "type": "string",
+                    "enum": ["project", "global"],
+                    "description": "project (default) or global memory shared by every project"
                 },
                 "name": {
                     "type": "string",
@@ -99,17 +97,28 @@ impl Tool for MemoryTool {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
+        let scope = args
+            .get("scope")
+            .and_then(Value::as_str)
+            .unwrap_or("project");
+        let global = scope.eq_ignore_ascii_case("global");
 
-        let mut store = self.store(ctx);
+        let mut store = match &self.root {
+            Some(root) => MemoryStore::load_from(root.clone()),
+            None if global => MemoryStore::load_global(),
+            None => MemoryStore::load(&ctx.cwd),
+        };
 
         match action.as_str() {
             "list" => {
                 let mut text = store.render_index();
-                text.push_str(&format!("\nroot: {}", store.root.display()));
+                text.push_str(&format!(
+                    "\nscope: {}\nroot: {}",
+                    if global { "global" } else { "project" },
+                    store.root.display()
+                ));
                 if store.is_empty() {
-                    text.push_str(
-                        "\n\nsave one with action=write, name=<id>, content=<markdown>",
-                    );
+                    text.push_str("\n\nsave one with action=write, name=<id>, content=<markdown>");
                 }
                 ToolOutput::ok(text)
             }
@@ -174,10 +183,9 @@ impl Tool for MemoryTool {
                     return ToolOutput::error("delete requires a memory name");
                 }
                 match store.delete(name) {
-                    Ok(true) => ToolOutput::ok(format!(
-                        "deleted memory '{}'",
-                        crate::memory::slugify(name)
-                    )),
+                    Ok(true) => {
+                        ToolOutput::ok(format!("deleted memory '{}'", crate::memory::slugify(name)))
+                    }
                     Ok(false) => ToolOutput::error(format!(
                         "unknown memory '{name}' (available: {})",
                         names(&store)
@@ -192,10 +200,7 @@ impl Tool for MemoryTool {
     }
 
     fn summary(&self, args: &Value) -> String {
-        let action = args
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("list");
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
         match args.get("name").and_then(Value::as_str) {
             Some(name) if !name.trim().is_empty() => format!("memory {action} {name}"),
             _ => format!("memory {action}"),
@@ -227,6 +232,8 @@ mod tests {
             cwd: std::env::temp_dir(),
             cancel: CancellationToken::new(),
             todos: Arc::new(Mutex::new(Vec::new())),
+            suggestions: Arc::new(Mutex::new(Vec::new())),
+            files: None,
             checkpoints: crate::tools::checkpoint::CheckpointStore::new(),
             sandbox: crate::config::SandboxMode::Auto,
         }
@@ -272,7 +279,11 @@ mod tests {
 
         let output = tool.execute(&json!({"action": "list"}), &ctx()).await;
         assert!(output.content.contains("note.md"));
-        assert!(output.content.contains(dir.path().to_string_lossy().as_ref()));
+        assert!(
+            output
+                .content
+                .contains(dir.path().to_string_lossy().as_ref())
+        );
     }
 
     #[tokio::test]

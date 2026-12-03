@@ -140,6 +140,8 @@ impl App {
             cwd: self.cwd.clone(),
             cancel: self.cancel.clone(),
             todos: Arc::new(Mutex::new(Vec::new())),
+            suggestions: Arc::new(Mutex::new(Vec::new())),
+            files: None,
             checkpoints: CheckpointStore::new(),
             sandbox: ctx.permissions.sandbox(),
         };

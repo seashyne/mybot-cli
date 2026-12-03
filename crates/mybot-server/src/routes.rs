@@ -169,12 +169,15 @@ pub async fn get_session(
         let choice = slot.choice.lock().await;
         let todos = agent.todos();
         let todos = todos.lock().await.clone();
+        let suggestions = agent.suggestions();
+        let suggestions = suggestions.lock().await.clone();
         return Ok(Json(json!({
             "id": slot.id,
             "provider": choice.provider,
             "model": choice.model,
             "messages": agent.messages(),
             "todos": todos,
+            "suggestions": suggestions,
         })));
     }
     let session = Session::open(&id).map_err(|_| ApiError::not_found(format!("no session {id}")))?;
@@ -184,7 +187,51 @@ pub async fn get_session(
         "model": session.header.model,
         "messages": session.messages,
         "todos": session.todos,
+        "suggestions": session.suggestions,
     })))
+}
+
+#[derive(Deserialize)]
+pub struct BacklogItemRequest {
+    pub content: String,
+    #[serde(default)]
+    pub priority: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct BacklogRequest {
+    /// When present, the session's live suggestions are cleared after the add.
+    #[serde(default)]
+    pub session: Option<String>,
+    pub items: Vec<BacklogItemRequest>,
+}
+
+/// Add suggested tasks to the durable project backlog.
+pub async fn add_backlog(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<BacklogRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if body.items.is_empty() {
+        return Err(ApiError::bad_request("items is required"));
+    }
+    let mut store = mybot_core::backlog::BacklogStore::load(&state.cwd);
+    let mut added = Vec::new();
+    for item in &body.items {
+        let priority = item.priority.as_deref().unwrap_or("medium");
+        match store.add(&item.content, priority) {
+            Ok(entry) => added.push(entry),
+            Err(error) => return Err(ApiError::bad_request(error)),
+        }
+    }
+    store.save().map_err(ApiError::from)?;
+
+    if let Some(id) = &body.session {
+        let slot = state.sessions.lock().await.get(id).cloned();
+        if let Some(slot) = slot {
+            slot.agent.lock().await.set_suggestions(Vec::new()).await;
+        }
+    }
+    Ok(Json(json!({ "items": added })))
 }
 
 #[derive(Deserialize)]

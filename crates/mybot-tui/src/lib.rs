@@ -21,7 +21,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 // Keep the module paths the TUI already uses (`crate::config::…`,
 // `crate::agent::…`) resolving now that the crate root moved from
 // `mybot::tui` to `mybot_tui`.
-use mybot_core::{agent, backlog, config, error, memory, mcp, permissions, plugins, prompt, providers, protocol, session, skills, subagents, team, tools, version};
+use mybot_core::{agent, backlog, config, error, memory, mcp, permissions, plugins, prompt, providers, protocol, scripts, session, skills, subagents, suggest, team, tools, version};
 
 use crate::agent::{Agent, AgentEvent, AgentOptions};
 use crate::config::{Config, PermissionMode};
@@ -105,8 +105,9 @@ pub async fn run(options: TuiOptions) -> Result<()> {
 
     let skills = Arc::new(crate::skills::SkillSet::discover(&cwd));
     let plugins = Arc::new(crate::plugins::PluginSet::discover(&cwd));
-    let memory = crate::memory::MemoryStore::load(&cwd);
+    let (global_memory, memory) = crate::memory::MemoryStore::prompt_blocks(&cwd);
     let backlog = crate::backlog::BacklogStore::load(&cwd);
+    let scripts = crate::scripts::ScriptSet::discover(&cwd);
     let mcp = Arc::new(crate::mcp::McpManager::start(&cwd).await);
     let agents = Arc::new(crate::subagents::AgentSet::discover(&cwd));
     let mut append = options.append_system.clone();
@@ -118,7 +119,9 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         system_override: options.system_override.clone(),
         append,
         skills: skills.prompt_block(),
-        memory: memory.prompt_block(),
+        memory,
+        global_memory,
+        scripts: scripts.prompt_block(),
         backlog: backlog.prompt_block(),
         agents: agents.prompt_block(),
     };
@@ -142,6 +145,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     let session_id = app::short_id(session.id());
     let messages = session.messages.clone();
     let initial_todos = session.todos.clone();
+    let initial_suggestions = session.suggestions.clone();
     let session = Arc::new(Mutex::new(session));
 
     let (perm_tx, mut perm_rx) = mpsc::unbounded_channel::<PermissionAsk>();
@@ -154,6 +158,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     ));
     let retry = providers::RetryPolicy::from_resolved(&resolved);
 
+    let files = mybot_core::claims::Shared::at(&cwd);
     let runtime = Arc::new(crate::subagents::AgentRuntime {
         provider: provider.clone(),
         config: Some(Arc::new(std::sync::RwLock::new(config))),
@@ -168,6 +173,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         skills: skills.clone(),
         mcp: Some(mcp.clone()),
         agents: agents.clone(),
+        files: files.clone(),
     });
 
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(512);
@@ -177,7 +183,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     crate::team::register_lead(&mut registry, team.clone());
     let tools = Arc::new(registry);
 
-    let agent_value = Agent::new(AgentOptions {
+    let mut agent_value = Agent::new(AgentOptions {
         provider,
         tools: tools.clone(),
         permissions: permissions.clone(),
@@ -191,9 +197,11 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         session: Some(session),
         messages,
         initial_todos: initial_todos.clone(),
+        initial_suggestions: initial_suggestions.clone(),
         retry,
     });
     let checkpoints = agent_value.checkpoints();
+    agent_value.set_file_claims(team.file_guard("lead"));
     let agent = Arc::new(Mutex::new(agent_value));
 
     let status = Status {
@@ -210,6 +218,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
 
     let mut app = App::new(status, cwd, options.initial_prompt);
     app.todos = initial_todos;
+    app.suggestions = initial_suggestions;
     app.backlog = backlog.items.clone();
     if backlog.open_count() > 0 {
         app.info(format!(

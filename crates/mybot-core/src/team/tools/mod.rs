@@ -1,3 +1,4 @@
+mod merge;
 mod message;
 mod spawn;
 mod task;
@@ -15,7 +16,8 @@ pub fn register_lead(registry: &mut ToolRegistry, team: Arc<Team>) {
     registry.register(Arc::new(task::TaskUpdate::new(team.clone(), "lead")));
     registry.register(Arc::new(message::SendMessage::new(team.clone(), "lead")));
     registry.register(Arc::new(message::CheckMessages::new(team.clone(), "lead")));
-    registry.register(Arc::new(spawn::SpawnTeammate::new(team)));
+    registry.register(Arc::new(spawn::SpawnTeammate::new(team.clone())));
+    registry.register(Arc::new(merge::MergeWorktree::new(team)));
 }
 
 /// Tools available inside a background teammate.

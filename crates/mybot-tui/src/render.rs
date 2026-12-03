@@ -10,6 +10,8 @@ use super::{markdown, theme};
 mod chrome;
 mod overlays;
 #[cfg(test)]
+mod suggest_tests;
+#[cfg(test)]
 mod tests;
 mod welcome;
 
@@ -23,6 +25,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         0
     } else {
         (app.todos.len() as u16 + 2).min(8)
+    };
+    let suggest_height = if app.suggestions.is_empty() {
+        0
+    } else {
+        (app.suggestions.len() as u16 + 2).min(5)
     };
     let team_height = match &app.team {
         Some(snapshot) if !snapshot.members.is_empty() => {
@@ -46,6 +53,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         .constraints([
             Constraint::Min(3),
             Constraint::Length(todo_height),
+            Constraint::Length(suggest_height),
             Constraint::Length(team_height),
             Constraint::Length(bar_height),
             Constraint::Length(composer_height),
@@ -57,18 +65,21 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if todo_height > 0 {
         chrome::draw_todos(frame, app, chunks[1]);
     }
+    if suggest_height > 0 {
+        chrome::draw_suggestions(frame, app, chunks[2]);
+    }
     if team_height > 0 {
-        chrome::draw_team(frame, app, chunks[2]);
+        chrome::draw_team(frame, app, chunks[3]);
     }
     if app.palette.is_some() {
-        overlays::draw_palette(frame, app, chunks[3]);
+        overlays::draw_palette(frame, app, chunks[4]);
     } else if app.mention.is_some() {
-        overlays::draw_mention(frame, app, chunks[3]);
+        overlays::draw_mention(frame, app, chunks[4]);
     } else if bar_height > 0 {
-        chrome::draw_composer_hint(frame, chunks[3]);
+        chrome::draw_composer_hint(frame, chunks[4]);
     }
-    chrome::draw_composer(frame, app, chunks[4]);
-    chrome::draw_status(frame, app, chunks[5]);
+    chrome::draw_composer(frame, app, chunks[5]);
+    chrome::draw_status(frame, app, chunks[6]);
 
     if app.permission.is_some() {
         overlays::draw_permission(frame, app, area);

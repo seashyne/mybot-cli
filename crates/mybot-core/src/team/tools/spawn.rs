@@ -8,6 +8,17 @@ use crate::tools::{ExecutionMode, Tool, ToolCtx, ToolOutput};
 use super::super::runner::TeammateRequest;
 use super::super::Team;
 
+/// Tools that can change files in the working tree (or run something that can).
+const WRITE_TOOLS: [&str; 7] = ["write", "edit", "edit_lines", "patch", "bash", "script", "bg_start"];
+
+/// A missing whitelist means the full registry, which can write.
+fn may_write(tools: Option<&[String]>) -> bool {
+    match tools {
+        None => true,
+        Some(list) => list.iter().any(|name| WRITE_TOOLS.contains(&name.as_str())),
+    }
+}
+
 pub(super) struct SpawnTeammate {
     team: Arc<Team>,
 }
@@ -25,7 +36,7 @@ impl Tool for SpawnTeammate {
     }
 
     fn description(&self) -> &str {
-        "Start a background teammate with its own context and tools. It works on the task you describe, updates the shared task board, and reports back to your inbox. Use check_messages to collect its report."
+        "Start a background teammate with its own context and tools. It works on the task you describe, updates the shared task board, and reports back to your inbox. Use check_messages to collect its report. A teammate whose `tools` can write files is automatically isolated in a git worktree (and you merge it later with merge_worktree); outside a git repository it shares the checkout and relies on file claims. Pass a read-only tool list to run it in the shared checkout."
     }
 
     fn schema(&self) -> Value {
@@ -42,7 +53,7 @@ impl Tool for SpawnTeammate {
                 },
                 "isolate": {
                     "type": "boolean",
-                    "description": "Run this teammate in an isolated detached git worktree so parallel edits cannot collide"
+                    "description": "Run this teammate in an isolated detached git worktree when the project is a repository. This is forced on whenever `tools` can write files, so parallel edits never collide; outside git the teammate shares the checkout and uses file claims"
                 },
                 "model": {
                     "type": "string",
@@ -77,7 +88,8 @@ impl Tool for SpawnTeammate {
         let isolate = args
             .get("isolate")
             .and_then(Value::as_bool)
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || may_write(tools.as_deref());
         let model = args
             .get("model")
             .and_then(Value::as_str)
@@ -119,5 +131,22 @@ impl Tool for SpawnTeammate {
             (None, Some(m)) => format!("{name} [{m}]"),
             (None, None) => name.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_write;
+
+    #[test]
+    fn write_capable_tool_lists_force_isolation() {
+        assert!(may_write(None), "the full registry can write");
+        assert!(may_write(Some(&["read".to_string(), "edit".to_string()])));
+        assert!(may_write(Some(&["bash".to_string()])));
+        assert!(!may_write(Some(&[
+            "read".to_string(),
+            "grep".to_string(),
+            "glob".to_string()
+        ])));
     }
 }

@@ -1,5 +1,7 @@
 use super::{App, Ctx};
 
+mod memory;
+mod next;
 mod session;
 mod settings;
 mod tasks;
@@ -44,9 +46,10 @@ impl App {
             "/skills" => self.skills_command(ctx),
             "/skill" => self.skill_command(args, ctx),
             "/agents" => self.agents_command(ctx),
-            "/memory" => self.memory_command(args),
-            "/remember" => self.remember_command(args),
+            "/memory" => self.memory_command(args, ctx),
+            "/remember" => self.remember_command(args, ctx),
             "/tasks" | "/backlog" => self.tasks_command(args, ctx),
+            "/next" => self.next_command(args, ctx),
             "/mcp" => self.mcp_command(ctx),
             "/team" => self.team_command(),
             "/init" => self.init_command(),

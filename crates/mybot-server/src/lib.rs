@@ -84,6 +84,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/sessions/{id}/cancel", post(routes::cancel_session))
         .route("/api/turns/{id}/cancel", post(routes::cancel_turn))
         .route("/api/approvals/{id}", post(routes::approve))
+        .route("/api/backlog", post(routes::add_backlog))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))
         .with_state(state)
 }

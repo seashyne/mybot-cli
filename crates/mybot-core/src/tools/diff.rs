@@ -11,9 +11,51 @@ const MAX_LINES: usize = 18;
 pub fn preview(tool: &str, args: &Value, cwd: &Path) -> Option<String> {
     match tool {
         "edit" => preview_edit(args),
+        "edit_lines" => preview_edit_lines(args),
+        "patch" => preview_patch(args),
         "write" => preview_write(args, cwd),
         _ => None,
     }
+}
+
+fn preview_edit_lines(args: &Value) -> Option<String> {
+    let path = arg_str(args, "path")
+        .or_else(|| arg_str(args, "file_path"))
+        .unwrap_or("?");
+    let mut lines = vec![format!("--- {path}"), format!("+++ {path}")];
+
+    if let Some(list) = args.get("edits").and_then(Value::as_array) {
+        for item in list {
+            let start = item
+                .get("startLine")
+                .or_else(|| item.get("start_line"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let end = item
+                .get("endLine")
+                .or_else(|| item.get("end_line"))
+                .and_then(Value::as_u64)
+                .unwrap_or(start);
+            lines.push(format!("@@ lines {start}-{end} @@"));
+            if let Some(old) = item
+                .get("expectedText")
+                .or_else(|| item.get("expected_text"))
+                .and_then(Value::as_str)
+            {
+                push_prefixed(&mut lines, '-', old);
+            }
+            let new = item
+                .get("newText")
+                .or_else(|| item.get("new_text"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            push_prefixed(&mut lines, '+', new);
+            if lines.len() >= MAX_LINES {
+                break;
+            }
+        }
+    }
+    Some(cap_lines(lines, MAX_LINES))
 }
 
 fn preview_edit(args: &Value) -> Option<String> {
@@ -46,6 +88,18 @@ fn preview_edit(args: &Value) -> Option<String> {
     Some(cap_lines(lines, MAX_LINES))
 }
 
+fn preview_patch(args: &Value) -> Option<String> {
+    let text = args
+        .get("patch")
+        .or_else(|| args.get("diff"))
+        .and_then(Value::as_str)?;
+    let mut lines = vec!["patch".to_string()];
+    for line in text.lines().take(MAX_LINES - 1) {
+        lines.push(format!("| {line}"));
+    }
+    Some(cap_lines(lines, MAX_LINES))
+}
+
 fn preview_write(args: &Value, cwd: &Path) -> Option<String> {
     let raw_path = arg_str(args, "path").unwrap_or("?");
     let content = arg_str(args, "content").unwrap_or("");
@@ -58,9 +112,10 @@ fn preview_write(args: &Value, cwd: &Path) -> Option<String> {
 
     let mut lines = match existing {
         None => {
-            let mut out = vec![
-                format!("+++ {raw_path} (new file, {} bytes)", content.len()),
-            ];
+            let mut out = vec![format!(
+                "+++ {raw_path} (new file, {} bytes)",
+                content.len()
+            )];
             push_prefixed(&mut out, '+', content);
             out
         }

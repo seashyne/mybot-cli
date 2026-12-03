@@ -92,6 +92,7 @@ fn runtime(provider: Arc<dyn crate::providers::Provider>, cwd: PathBuf) -> Agent
         skills: Arc::new(SkillSet::default()),
         mcp: None,
         agents: Arc::new(AgentSet::default()),
+        files: crate::claims::Shared::new(),
     }
 }
 
@@ -100,6 +101,8 @@ fn ctx(cwd: &std::path::Path) -> ToolCtx {
         cwd: cwd.to_path_buf(),
         cancel: CancellationToken::new(),
         todos: Arc::new(Mutex::new(Vec::new())),
+        suggestions: Arc::new(Mutex::new(Vec::new())),
+        files: None,
         checkpoints: crate::tools::checkpoint::CheckpointStore::new(),
         sandbox: crate::config::SandboxMode::Auto,
     }

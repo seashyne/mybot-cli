@@ -103,6 +103,9 @@ fn agent_json(event: &AgentEvent) -> Value {
         },
         AgentEvent::Done { stop_reason } => json!({"type": "done", "stopReason": stop_reason}),
         AgentEvent::Todos(todos) => json!({"type": "todos", "todos": todos}),
+        AgentEvent::Suggestions(suggestions) => {
+            json!({"type": "suggestions", "suggestions": suggestions})
+        }
         AgentEvent::Team(snapshot) => json!({"type": "team", "team": snapshot}),
         AgentEvent::Error(message) => json!({"type": "error", "message": message}),
     }

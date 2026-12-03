@@ -53,6 +53,12 @@ impl Tool for EditTool {
         };
         let path = resolve_path(&ctx.cwd, raw_path);
 
+        if let Some(files) = &ctx.files
+            && let Err(error) = files.claim(&path).await
+        {
+            return ToolOutput::error(error);
+        }
+
         let original = match tokio::fs::read_to_string(&path).await {
             Ok(text) => text,
             Err(error) => {
@@ -75,8 +81,11 @@ impl Tool for EditTool {
         ctx.checkpoints
             .record_before_write(&path, display_path(&ctx.cwd, &path));
 
-        if let Err(error) = tokio::fs::write(&path, &updated).await {
+        if let Err(error) = super::fs_atomic::write_atomic(&path, updated.as_bytes()).await {
             return ToolOutput::error(format!("cannot write {}: {error}", path.display()));
+        }
+        if let Some(files) = &ctx.files {
+            files.note_write(&path).await;
         }
 
         ToolOutput::ok(format!(

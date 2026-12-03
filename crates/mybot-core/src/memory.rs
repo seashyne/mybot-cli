@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 const MAX_ENTRY_BYTES: usize = 64 * 1024;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
+const MAX_GLOBAL_PROMPT_BYTES: usize = 4 * 1024;
 const INDEX_FILE: &str = "MEMORY.md";
 
 mod store;
@@ -110,6 +111,23 @@ impl MemoryStore {
         Self::load_from(Self::root_for(cwd))
     }
 
+    /// Memory shared by every project (`~/.mybot/memory/global`).
+    pub fn root_global() -> PathBuf {
+        crate::config::data_dir().join("memory").join("global")
+    }
+
+    pub fn load_global() -> Self {
+        Self::load_from(Self::root_global())
+    }
+
+    /// `(global, project)` prompt blocks, global first so the prompt prefix is
+    /// stable when the working directory changes.
+    pub fn prompt_blocks(cwd: &Path) -> (Option<String>, Option<String>) {
+        let global = Self::load_global().prompt_block_global();
+        let project = Self::load(cwd).prompt_block();
+        (global, project)
+    }
+
     pub fn load_from(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         let mut entries = Vec::new();
@@ -174,18 +192,15 @@ fn read_memory(path: &Path) -> Option<Memory> {
         .cloned()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| name.replace('-', " "));
-    let description = meta
-        .get("description")
-        .cloned()
-        .unwrap_or_else(|| {
-            body.lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(120)
-                .collect()
-        });
+    let description = meta.get("description").cloned().unwrap_or_else(|| {
+        body.lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(120)
+            .collect()
+    });
     let kind = meta
         .get("type")
         .and_then(|value| MemoryKind::parse(value))

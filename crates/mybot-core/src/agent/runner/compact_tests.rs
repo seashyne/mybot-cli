@@ -31,6 +31,7 @@ fn agent(provider: Arc<dyn Provider>, dir: &std::path::Path) -> Agent {
         session: None,
         messages: Vec::new(),
         initial_todos: Vec::new(),
+        initial_suggestions: Vec::new(),
         retry: RetryPolicy::default(),
     })
 }

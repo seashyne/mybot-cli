@@ -573,3 +573,78 @@ button {
   font-size: 10px;
   margin-top: 4px;
 }
+
+.suggestions {
+  margin: 0 18px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.suggestions header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+
+.suggestion-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.suggestion-actions button,
+.suggestion-add {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.suggestion-actions button:hover,
+.suggestion-add:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.suggestions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.suggestions li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+.suggestion-index {
+  width: 16px;
+  color: var(--accent);
+  font-family: ui-monospace, monospace;
+}
+
+.suggestion-title {
+  flex: 1;
+}
+
+.suggestion-why {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.suggestion-priority {
+  color: var(--muted);
+  font-size: 10px;
+}

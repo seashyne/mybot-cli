@@ -1,4 +1,5 @@
 use crate::protocol::StopReason;
+use crate::suggest::Suggestion;
 use crate::team::TeamSnapshot;
 use crate::tools::TodoItem;
 
@@ -78,6 +79,8 @@ pub enum AgentEvent {
         stop_reason: StopReason,
     },
     Todos(Vec<TodoItem>),
+    /// Follow-up tasks the agent proposed after finishing work.
+    Suggestions(Vec<Suggestion>),
     /// The shared team board or a teammate status changed.
     Team(TeamSnapshot),
     Error(String),

@@ -77,8 +77,11 @@ pub enum Command {
         #[command(subcommand)]
         command: PluginCommand,
     },
-    /// Inspect persistent project memory
+    /// Inspect persistent memory
     Memory {
+        /// Use the global memory shared across projects
+        #[arg(long)]
+        global: bool,
         #[command(subcommand)]
         command: MemoryCommand,
     },

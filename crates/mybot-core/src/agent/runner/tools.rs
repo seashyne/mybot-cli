@@ -140,6 +140,8 @@ impl Agent {
             cwd: self.cwd.clone(),
             cancel: cancel.clone(),
             todos: self.todos.clone(),
+            suggestions: self.suggestions.clone(),
+            files: self.files.clone(),
             checkpoints: self.checkpoints.clone(),
             sandbox: self.permissions.sandbox(),
         };
@@ -280,6 +282,19 @@ impl Agent {
             let _ = tx.send(AgentEvent::Todos(todos)).await;
         }
 
+        if invocations
+            .iter()
+            .any(|invocation| invocation.name == "suggest")
+        {
+            let suggestions = self.suggestions.lock().await.clone();
+            if let Some(session) = &self.session {
+                let mut session = session.lock().await;
+                let _ = session.append_suggestions(&suggestions);
+            }
+            self.set_suggestions_system(&suggestions);
+            let _ = tx.send(AgentEvent::Suggestions(suggestions)).await;
+        }
+
         results
             .into_iter()
             .map(|result| {
@@ -321,6 +336,15 @@ fn permission_detail(tool: &str, args: &Value, cwd: &std::path::Path) -> String 
         "read" | "grep" | "glob" => {
             let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
             format!("{tool} {path}")
+        }
+        "script" => {
+            let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+            let name = args.get("name").and_then(Value::as_str).unwrap_or("");
+            if name.is_empty() {
+                format!("script {action}")
+            } else {
+                format!("script {action} {name}")
+            }
         }
         _ => tool.to_string(),
     }

@@ -3,10 +3,8 @@ use std::path::PathBuf;
 use ratatui::text::Line;
 
 use super::{draw, transcript_lines, transcript_lines_for, wrap_lines};
+use crate::app::{App, Entry, Mention, MentionItem, MentionKind, ModelItem, ModelPicker, Status};
 use crate::config::PermissionMode;
-use crate::app::{
-    App, Entry, Mention, MentionItem, MentionKind, ModelItem, ModelPicker, Status,
-};
 
 fn app() -> App {
     App::new(
@@ -51,8 +49,7 @@ fn welcome_screen_mentions_help() {
 fn renders_user_assistant_and_tool_entries() {
     let mut app = app();
     app.transcript.push(Entry::User("hello".into()));
-    app.transcript
-        .push(Entry::Assistant("**hi** there".into()));
+    app.transcript.push(Entry::Assistant("**hi** there".into()));
     app.transcript.push(Entry::Tool {
         id: "1".into(),
         name: "read".into(),
@@ -116,6 +113,7 @@ fn draws_permission_modal() {
             summary: "run a command".into(),
             detail: "rm -rf build".into(),
             always_rule: None,
+            scope: crate::permissions::RequestScope::General,
         },
         tx,
     );
@@ -237,7 +235,11 @@ fn welcome_card_borders_stay_aligned() {
     assert!(box_lines.len() >= 10);
     let expected_width = box_lines[0].chars().count();
     for row in &box_lines {
-        assert_eq!(row.chars().count(), expected_width, "misaligned row: {row:?}");
+        assert_eq!(
+            row.chars().count(),
+            expected_width,
+            "misaligned row: {row:?}"
+        );
         assert!(expected_width <= 100);
     }
     let joined = box_lines.join("\n");
@@ -345,6 +347,7 @@ fn draws_permission_modal_with_colored_diff() {
             detail: "--- src/lib.rs\n+++ src/lib.rs\n@@ edit 1 @@\n- let a = 1;\n+ let a = 2;"
                 .into(),
             always_rule: None,
+            scope: crate::permissions::RequestScope::General,
         },
         tx,
     );

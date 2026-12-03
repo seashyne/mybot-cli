@@ -15,12 +15,14 @@ mybot exec "explain this repo" --output-format text
   and OpenAI-compatible Chat Completions, both streaming SSE. Works with
   Anthropic, OpenAI, MiniMax, DeepSeek, OpenRouter, Ollama, and any compatible
   endpoint.
-- **Tools**: `read`, `write`, `edit`, `bash`, `bg_start`, `bg_output`, `bg_stop`,
-  `grep`, `glob`, `web_fetch`, `todowrite`, `skill`, `memory`, `agent`, plus
-  `mcp__<server>__<tool>` for MCP servers.
-  Reads are capped and line-numbered, edits are atomic and reject ambiguous
-  matches, `web_fetch` blocks local/private IPs, `bg_*` manages background dev
-  servers, and bash has OS sandboxing (`bwrap` with `--unshare-net` in strict
+- **Tools**: `read`, `write`, `edit`, `edit_lines`, `patch`, `bash`, `bg_start`,
+  `bg_output`, `bg_stop`, `grep`, `glob`, `web_fetch`, `todowrite`, `suggest`,
+  `skill`, `script`, `memory`, `agent`, plus `mcp__<server>__<tool>` for MCP servers.
+  Reads are capped and line-numbered (with an `outline` mode for cheap symbol or
+  key maps), writes are atomic (and can append), edits reject ambiguous matches,
+  `edit_lines` targets exact line ranges, `patch` applies unified diffs
+  all-or-nothing, `web_fetch` blocks local/private IPs, `bg_*` manages background
+  dev servers, and bash has OS sandboxing (`bwrap` with `--unshare-net` in strict
   mode / macOS `sandbox-exec`), timeouts, and process-group kills.
 - **Lifecycle hooks**: `pre_tool_use`, `post_tool_use`, and `stop` shell hooks
   in `~/.mybot/hooks.toml` or `.mybot/hooks.toml` for policy checks and
@@ -42,8 +44,9 @@ mybot exec "explain this repo" --output-format text
   optional tool subset, invoked through the `agent` tool.
 - **Teams**: a shared task board, inbox messaging, and background teammates that
   report back to the lead; the TUI shows live member status.
-- **Project memory**: durable notes in `~/.mybot/memory`, indexed into the
-  system prompt and managed with the `memory` tool or `/remember`.
+- **Project and global memory**: durable notes in `~/.mybot/memory`, indexed into
+  the system prompt and managed with the `memory` tool or `/remember`; global
+  notes are shared by every project.
 - **Syntax highlighting** for fenced code blocks in the TUI.
 - **First-run setup**: a guided screen picks a provider, stores the key, and
   chooses a model; `/model` switches at runtime.
@@ -353,8 +356,8 @@ Slash commands: `/help`, `/changelog`, `/new`, `/model`, `/key` (`/login`),
 `/diff` (`/git`), `/tools`, `/context`, `/sessions`, `/resume`, `/status`,
 `/version`, `/compact`, `/retry`, `/undo`, `/stop`, `/export`, `/copy`,
 `/find`, `/config`, `/doctor`, `/keys`, `/init`, `/skills`, `/skill`,
-`/agents`, `/memory`, `/remember`, `/tasks` (`/backlog`), `/mcp`, `/team`,
-`/quit`.
+`/agents`, `/memory`, `/remember`, `/tasks` (`/backlog`), `/next`, `/mcp`,
+`/team`, `/quit`.
 
 ### Compacting a session
 
@@ -393,6 +396,31 @@ description: Review Rust code for correctness and idioms
 The model sees every skill name and description in its system prompt and calls
 the `skill` tool to load the body. From the TUI, `/skills` lists them and
 `/skill rust-review` loads one immediately.
+
+## Scripts
+
+A **script module** is a reusable, runnable folder:
+
+```
+~/.mybot/scripts/<name>/SCRIPT.md          # available in every project
+<project>/.mybot/scripts/<name>/SCRIPT.md  # project-only, wins on a name clash
+```
+
+```markdown
+---
+name: lint
+description: Run clippy with the project's settings
+entry: main.sh
+timeout: 120
+---
+```
+
+The entry extension picks the interpreter (`main.sh` → bash, `main.py` →
+python3, `main.js`/`main.ts` → node). Every module is listed in the `<scripts>`
+system section; the agent runs one with the `script` tool (`action: "run"`),
+and can create or inspect modules with `action: "write"` / `"read"`. Runs go
+through the same OS sandbox, timeout, and output caps as `bash`, and `script
+run` always asks for permission.
 
 A **plugin** bundles skills and slash commands so they can be shared:
 
@@ -439,15 +467,20 @@ reported as a warning and does not abort the session.
 ## Memory
 
 Project notes live in `~/.mybot/memory/<project>-<hash>/` as markdown files with
-frontmatter (`type` is one of `user`, `feedback`, `project`, `reference`). The
-generated `MEMORY.md` index is injected into the system prompt (capped at 8 KB),
-so the model knows what exists before it reads an entry with the `memory` tool.
+frontmatter (`type` is one of `user`, `feedback`, `project`, `reference`). Global
+notes live in `~/.mybot/memory/global/` and follow you across every repository.
+The generated `MEMORY.md` indexes are injected into the system prompt (project
+capped at 8 KB, global at 4 KB), so the model knows what exists before it reads
+an entry with the `memory` tool.
 
 ```
-/memory                 # list entries
-/memory show <name>     # print one entry
-/memory delete <name>   # remove one entry
-/remember <text>        # save a quick project note
+/memory                     # list project entries
+/memory --global            # list global entries
+/memory show <name>         # print one entry
+/memory delete <name>       # remove one entry
+/remember <text>            # save a quick project note
+/remember --global <text>   # save a note for every project
+mybot memory --global list  # inspect global memory from the CLI
 ```
 
 ### Session todos and the project backlog
@@ -472,6 +505,23 @@ The agent keeps it current with the `backlog` tool; from the TUI:
 /tasks rm <id>          # delete one
 /tasks clear            # drop completed
 ```
+
+### Suggested next steps
+
+When the agent finishes and verifies a piece of work it calls `suggest` with
+2–3 concrete follow-ups. They appear in the `next` panel above the composer
+(and in the desktop app), are stored in the session ledger as a `suggestions`
+entry, and survive `/resume`. They are not tasks until you accept them:
+
+```
+/next                   # list the suggestions
+/next all               # add every one to the project backlog
+/next 1                 # add only the first
+/next clear             # dismiss them
+```
+
+The `<suggestions>` system section keeps the agent aware of what it proposed,
+so it will not repeat the same ideas on the next turn.
 
 ## Sub-agents and teams
 
@@ -502,7 +552,38 @@ share a task board and permission engine, and send reports to the lead's inbox:
 
 - `task_create`, `task_list`, `task_update` — the shared board
 - `spawn_teammate` — start a teammate with a name, role, prompt, optional tool subset, optional `model` override, and optional git worktree `isolate`
+- `merge_worktree` — commit a teammate's worktree and merge it into the current branch after you review the report
 - `send_message`, `check_messages` — inboxes (`check_messages` can wait for teammates to finish)
+
+Parallel edits cannot collide:
+
+- Any teammate whose `tools` can write (`write`, `edit`, `edit_lines`, `patch`,
+  `bash`, `script`, `bg_start`, or the default full registry) is **always** run
+  in its own detached git worktree, even if `isolate` is omitted. Its changes
+  stay in that worktree and the report lists them with `git status` and
+  `diff --stat`; review them, then call `merge_worktree` with the teammate name
+  to commit and merge. A conflicting merge is aborted, the worktree is kept, and
+  the error names the files.
+- Outside a git repository there is no worktree to create, so a write-capable
+  teammate shares the checkout and relies on file claims. Give parallel
+  teammates disjoint files.
+- Inside the shared checkout, the lead, sub-agents, and any non-isolated
+  teammate share a file-claim registry: a write to a file another agent owns is
+  refused with its name (`... is being edited by @parser-pro`), and
+  overwriting a file that changed after you read it fails with
+  `changed on disk since you read it (last edited by @...)`. Claims are
+  released when the owner's turn ends.
+- Claims are mirrored to `$MYBOT_HOME/claims/<repo>/`, so a second mybot window
+  in the same repository sees the same locks; records whose process is gone are
+  treated as stale and cleared.
+- Teammate shell calls are tightened: anything that is not strictly read-only
+  takes a per-checkout lease (mirrored to disk for other windows), so two
+  teammates never build, migrate, or bind a port at the same time. A teammate
+  cannot rewrite the shared checkout with `git` and cannot `git push`; it gets
+  its own `TMPDIR` and `MYBOT_AGENT` so temporary files do not collide.
+- `/team` and `task_list` show the files currently being edited and which
+  teammates are awaiting a merge, so you can see who is working where before
+  assigning more work.
 
 The TUI shows running teammates above the composer, and `/team` prints the full
 board (including each member's model). Each sub-agent or teammate is a separate

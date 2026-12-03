@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use super::super::{App, Ctx, Entry, ModelPicker, UiEvent};
 use crate::config::{Config, EffortLevel, PermissionMode, SandboxMode};
-use crate::memory::{MemoryKind, MemoryStore};
 
 impl App {
     pub(super) fn model_command(&mut self, args: &str, ctx: &Ctx) {
@@ -42,9 +41,7 @@ impl App {
             ModelPicker::with_query(&config, args)
         };
         if args.eq_ignore_ascii_case("custom") {
-            picker.custom_form = Some(crate::app::picker::CustomForm::for_provider(
-                "custom", "",
-            ));
+            picker.custom_form = Some(crate::app::picker::CustomForm::for_provider("custom", ""));
         } else {
             picker.select_current(&self.status.provider, &self.status.model);
         }
@@ -124,20 +121,28 @@ impl App {
                 "groq"
             } else if token.starts_with("AIza") {
                 "gemini"
-            } else if token.starts_with("sk-") && matches!(self.status.provider.as_str(), "lmstudio" | "ollama") {
+            } else if token.starts_with("sk-")
+                && matches!(self.status.provider.as_str(), "lmstudio" | "ollama")
+            {
                 "openai"
             } else {
                 self.status.provider.as_str()
             };
             (guessed.to_string(), token, None)
         } else {
-            (parts[0].to_ascii_lowercase(), parts[1], parts.get(2).copied())
+            (
+                parts[0].to_ascii_lowercase(),
+                parts[1],
+                parts.get(2).copied(),
+            )
         };
 
         if !config.providers.contains_key(&provider_name) {
             let default_cfg = crate::providers::presets::find(&provider_name)
                 .map(|p| p.to_config(None, None, p.model))
-                .unwrap_or_else(|| crate::config::ProviderConfig::defaults_for(crate::config::ProviderKind::OpenAi));
+                .unwrap_or_else(|| {
+                    crate::config::ProviderConfig::defaults_for(crate::config::ProviderKind::OpenAi)
+                });
             config.providers.insert(provider_name.clone(), default_cfg);
         }
 
@@ -147,14 +152,18 @@ impl App {
         } else {
             entry.api_key = Some(secret_or_url.to_string());
         }
-        if let Some(url) = extra_url.filter(|u| u.starts_with("http://") || u.starts_with("https://")) {
+        if let Some(url) =
+            extra_url.filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        {
             entry.base_url = Some(url.to_string());
         }
 
         let model = entry
             .model
             .clone()
-            .or_else(|| crate::providers::presets::find(&provider_name).map(|p| p.model.to_string()))
+            .or_else(|| {
+                crate::providers::presets::find(&provider_name).map(|p| p.model.to_string())
+            })
             .unwrap_or_else(|| entry.kind.default_model().to_string());
         entry.model = Some(model.clone());
         config.default_provider = Some(provider_name.clone());
@@ -234,10 +243,7 @@ impl App {
                 mode.label(),
                 backend.label()
             )),
-            Err(error) => self.info(format!(
-                "sandbox: {} (not saved: {error})",
-                mode.label()
-            )),
+            Err(error) => self.info(format!("sandbox: {} (not saved: {error})", mode.label())),
         }
     }
 
@@ -301,67 +307,6 @@ impl App {
         }
     }
 
-    pub(super) fn memory_command(&mut self, args: &str) {
-        let mut store = MemoryStore::load(&self.cwd);
-        let args = args.trim();
-
-        if args.is_empty() {
-            let mut text = store.render_index();
-            text.push_str(&format!(
-                "\nroot: {}\n/remember <text> saves a note · /memory delete <name> removes one",
-                store.root.display()
-            ));
-            self.transcript.push(Entry::Info(text));
-            return;
-        }
-
-        if let Some(name) = args
-            .strip_prefix("delete ")
-            .or_else(|| args.strip_prefix("forget "))
-        {
-            let name = name.trim();
-            match store.delete(name) {
-                Ok(true) => self.info(format!(
-                    "deleted memory '{}'",
-                    crate::memory::slugify(name)
-                )),
-                Ok(false) => self.info(format!("unknown memory '{name}'")),
-                Err(error) => self.info(format!("cannot delete memory: {error}")),
-            }
-            return;
-        }
-
-        let name = args.strip_prefix("show ").unwrap_or(args).trim();
-        match store.get(name) {
-            Some(entry) => self.transcript.push(Entry::Info(format!(
-                "# {} ({})\n{}\n\n{}",
-                entry.title,
-                entry.kind.as_str(),
-                entry.description,
-                entry.body
-            ))),
-            None => self.info(format!("unknown memory '{name}' (try /memory)")),
-        }
-    }
-
-    pub(super) fn remember_command(&mut self, args: &str) {
-        if args.is_empty() {
-            self.info("usage: /remember <text>");
-            return;
-        }
-        let mut store = MemoryStore::load(&self.cwd);
-        let title: String = args.lines().next().unwrap_or(args).chars().take(60).collect();
-        let name = format!("note-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
-        match store.write(&name, &title, &title, MemoryKind::Project, args) {
-            Ok(path) => {
-                self.info(format!("saved memory to {}", path.display()));
-                self.transcript
-                    .push(Entry::Info(format!("memory saved: {}", crate::memory::slugify(&name))));
-            }
-            Err(error) => self.info(format!("cannot save memory: {error}")),
-        }
-    }
-
     pub(super) fn init_command(&mut self) {
         let path = self.cwd.join("AGENTS.md");
         if path.exists() {
@@ -387,7 +332,9 @@ impl App {
             self.transcript.push(Entry::Info(label));
             self.start_turn(rendered, ctx);
         } else {
-            self.info(format!("unknown command /{command_name} (type / for the palette)"));
+            self.info(format!(
+                "unknown command /{command_name} (type / for the palette)"
+            ));
         }
     }
 }

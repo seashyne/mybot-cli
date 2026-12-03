@@ -104,3 +104,32 @@ fn files_without_frontmatter_still_load() {
     assert_eq!(entry.kind, MemoryKind::Project);
     assert!(entry.body.contains("body text"));
 }
+
+#[test]
+fn global_prompt_block_uses_its_own_section() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = MemoryStore::load_from(dir.path());
+    store
+        .write(
+            "style",
+            "Reply in Thai",
+            "language preference",
+            MemoryKind::User,
+            "The user writes Thai.",
+        )
+        .unwrap();
+
+    let block = store.prompt_block_global().unwrap();
+    assert!(block.contains("<global-memory>"));
+    assert!(block.contains("</global-memory>"));
+    assert!(block.contains("Reply in Thai"));
+    assert!(block.contains("scope=\"global\""));
+    assert!(!block.contains("<memory>"));
+}
+
+#[test]
+fn empty_global_store_has_no_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryStore::load_from(dir.path());
+    assert!(store.prompt_block_global().is_none());
+}

@@ -3,14 +3,22 @@ use crate::error::{AppError, Result};
 
 use super::working_dir;
 
-pub(super) fn memory_command(cli: &Cli, command: &MemoryCommand) -> Result<()> {
+pub(super) fn memory_command(cli: &Cli, command: &MemoryCommand, global: bool) -> Result<()> {
     let cwd = working_dir(cli)?;
-    let mut store = crate::memory::MemoryStore::load(&cwd);
+    let mut store = if global {
+        crate::memory::MemoryStore::load_global()
+    } else {
+        crate::memory::MemoryStore::load(&cwd)
+    };
 
     match command {
         MemoryCommand::List => {
             print!("{}", store.render_index());
-            println!("\nroot: {}", store.root.display());
+            println!(
+                "\nscope: {}\nroot: {}",
+                if global { "global" } else { "project" },
+                store.root.display()
+            );
         }
         MemoryCommand::Show { name } => {
             let entry = store

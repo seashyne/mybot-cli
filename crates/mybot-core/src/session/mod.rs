@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::Message;
+use crate::suggest::Suggestion;
 use crate::tools::TodoItem;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,12 +32,15 @@ enum Entry {
     Compact { summary: String },
     /// The latest todo list, so a resumed session keeps its work state.
     Todos { todos: Vec<TodoItem> },
+    /// The latest proposed follow-ups, so a resumed session can still show them.
+    Suggestions { suggestions: Vec<Suggestion> },
 }
 
 pub struct Session {
     pub header: SessionHeader,
     pub messages: Vec<Message>,
     pub todos: Vec<TodoItem>,
+    pub suggestions: Vec<Suggestion>,
     pub path: PathBuf,
 }
 
@@ -58,6 +62,7 @@ impl Session {
             header,
             messages: Vec::new(),
             todos: Vec::new(),
+            suggestions: Vec::new(),
             path,
         })
     }
@@ -70,6 +75,7 @@ impl Session {
         let mut header = None;
         let mut messages = Vec::new();
         let mut todos = Vec::new();
+        let mut suggestions = Vec::new();
         for line in reader.lines() {
             let Ok(line) = line else { continue };
             if line.trim().is_empty() {
@@ -80,6 +86,7 @@ impl Session {
                 Ok(Entry::Header(value)) => header = Some(value),
                 Ok(Entry::Message { message }) => messages.push(message),
                 Ok(Entry::Todos { todos: latest }) => todos = latest,
+                Ok(Entry::Suggestions { suggestions: latest }) => suggestions = latest,
                 Ok(Entry::Compact { summary }) => {
                     if !summary.trim().is_empty() {
                         messages.clear();
@@ -98,6 +105,7 @@ impl Session {
             header,
             messages,
             todos,
+            suggestions,
             path,
         })
     }
@@ -114,6 +122,23 @@ impl Session {
             .open(&self.path)?;
         writeln!(file, "{line}")?;
         self.todos = todos.to_vec();
+        Ok(())
+    }
+
+    /// Record the latest follow-up suggestions. Replay takes the last entry.
+    pub fn append_suggestions(
+        &mut self,
+        suggestions: &[Suggestion],
+    ) -> crate::error::Result<()> {
+        let line = serde_json::to_string(&Entry::Suggestions {
+            suggestions: suggestions.to_vec(),
+        })?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
+        writeln!(file, "{line}")?;
+        self.suggestions = suggestions.to_vec();
         Ok(())
     }
 

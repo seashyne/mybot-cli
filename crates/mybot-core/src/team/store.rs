@@ -50,10 +50,20 @@ pub struct TeamMessage {
     pub content: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct FileClaim {
+    pub path: String,
+    pub owner: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct TeamSnapshot {
     pub tasks: Vec<TeamTask>,
     pub members: Vec<Member>,
+    /// Files another agent is editing right now.
+    pub claims: Vec<FileClaim>,
+    /// Teammates whose worktree is waiting for review and a merge.
+    pub worktrees: Vec<String>,
 }
 
 impl TeamSnapshot {
@@ -128,9 +138,18 @@ impl Team {
     }
 
     pub async fn snapshot(&self) -> TeamSnapshot {
+        let claims = self
+            .files
+            .claims()
+            .await
+            .into_iter()
+            .map(|(path, owner)| FileClaim { path, owner })
+            .collect();
         TeamSnapshot {
             tasks: self.tasks().await,
             members: self.members().await,
+            claims,
+            worktrees: self.pending_worktrees().await,
         }
     }
 

@@ -6,10 +6,12 @@ import type {
   ProviderModels,
   SessionHeader,
   StreamEvent,
+  Suggestion,
   TodoItem,
   ToolCard,
 } from "./types";
 import {
+  addToBacklog,
   answerApproval,
   createSession,
   listModels,
@@ -22,6 +24,7 @@ import { Transcript } from "./components/Transcript";
 import { Composer } from "./components/Composer";
 import { ApprovalBar } from "./components/ApprovalBar";
 import { ModelMenu } from "./components/ModelMenu";
+import { SuggestionPanel } from "./components/SuggestionPanel";
 import { TodoPanel } from "./components/TodoPanel";
 
 type Live = {
@@ -38,6 +41,7 @@ export default function App() {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [todos, setTodos] = useState<TodoItem[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [live, setLive] = useState<Live | null>(null);
   const [approval, setApproval] = useState<ApprovalEvent | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,6 +91,7 @@ export default function App() {
       const body = await sessionMessages(id);
       setMessages(body.messages);
       setTodos(body.todos ?? []);
+      setSuggestions(body.suggestions ?? []);
       setChoice({ provider: body.provider, model: body.model });
     } catch (problem) {
       setError(String(problem));
@@ -110,6 +115,7 @@ export default function App() {
       setActive(created.id);
       setMessages([]);
       setTodos([]);
+      setSuggestions([]);
       setLive(null);
       setChoice({ provider: created.provider, model: created.model });
     } catch (problem) {
@@ -148,6 +154,10 @@ export default function App() {
     }
     if (event.type === "todos") {
       setTodos(event.todos);
+      return;
+    }
+    if (event.type === "suggestions") {
+      setSuggestions(event.suggestions);
       return;
     }
     setLive((current) => {
@@ -211,6 +221,7 @@ export default function App() {
       await sendTurn(active, input, handle, controller.signal);
       const body = await sessionMessages(active);
       setMessages(body.messages);
+      setSuggestions(body.suggestions ?? []);
       await refresh();
     } catch (problem) {
       if (!controller.signal.aborted) {
@@ -234,6 +245,18 @@ export default function App() {
     setApproval(null);
     try {
       await answerApproval(current.id, decision);
+    } catch (problem) {
+      setError(String(problem));
+    }
+  }
+
+  async function acceptSuggestions(items: Suggestion[]) {
+    if (!active || items.length === 0) return;
+    try {
+      await addToBacklog(active, items);
+      setSuggestions((current) =>
+        current.filter((left) => !items.some((item) => item.title === left.title)),
+      );
     } catch (problem) {
       setError(String(problem));
     }
@@ -308,6 +331,12 @@ export default function App() {
         ) : null}
 
         {approval ? <ApprovalBar approval={approval} onDecide={decide} /> : null}
+
+        <SuggestionPanel
+          suggestions={suggestions}
+          onAdd={(items) => void acceptSuggestions(items)}
+          onDismiss={() => setSuggestions([])}
+        />
 
         <TodoPanel todos={todos} />
 

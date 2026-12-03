@@ -52,6 +52,8 @@ pub struct AgentRuntime {
     pub skills: Arc<SkillSet>,
     pub mcp: Option<Arc<McpManager>>,
     pub agents: Arc<AgentSet>,
+    /// File claims shared with the lead, teammates, and other sub-agents.
+    pub files: Arc<crate::claims::Shared>,
 }
 
 impl AgentRuntime {
@@ -243,14 +245,26 @@ impl Tool for AgentTool {
             session: None,
             messages: Vec::new(),
             initial_todos: Vec::new(),
+            initial_suggestions: Vec::new(),
             retry: resolved.retry,
         });
+
+        let identity = format!(
+            "sub:{}",
+            definition
+                .as_ref()
+                .map(|definition| definition.name.as_str())
+                .unwrap_or("general")
+        );
+        let guard = crate::claims::FileGuard::new(self.runtime.files.clone(), identity);
+        agent.set_file_claims(guard.clone());
 
         let (tx, rx) = mpsc::channel(256);
         let collector = tokio::spawn(collect(rx));
         let result = agent.run_turn(prompt, &tx, &ctx.cancel).await;
         drop(tx);
         let (text, trace) = collector.await.unwrap_or_default();
+        guard.release().await;
 
         let name = definition
             .as_ref()

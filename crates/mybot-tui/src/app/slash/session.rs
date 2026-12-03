@@ -17,6 +17,7 @@ impl App {
         self.pending_images.clear();
         self.streaming_active = false;
         self.todos.clear();
+        self.suggestions.clear();
         self.team = None;
         match Session::create(&self.cwd, &self.status.provider, &self.status.model) {
             Ok(session) => {
@@ -68,6 +69,7 @@ impl App {
                 let id = short_id(session.id());
                 let messages = session.messages.clone();
                 let todos = session.todos.clone();
+                let suggestions = session.suggestions.clone();
                 let replay = replay_entries(&messages);
                 let session = Arc::new(Mutex::new(session));
                 let agent = ctx.agent.clone();
@@ -86,6 +88,7 @@ impl App {
                 self.streaming.clear();
                 self.streaming_active = false;
                 self.todos = todos;
+                self.suggestions = suggestions;
                 self.team = None;
                 self.status.session = id.clone();
                 self.info(format!("resumed session {id}"));

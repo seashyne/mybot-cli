@@ -1,16 +1,10 @@
-use std::time::{Duration, Instant};
-
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
-use super::truncate::head_tail;
+use super::exec::{self, DEFAULT_TIMEOUT_SECS, MAX_TIMEOUT_SECS};
 use super::{ExecutionMode, Tool, ToolCtx, ToolOutput, arg_str, arg_u64};
 
 pub struct BashTool;
-
-const DEFAULT_TIMEOUT_SECS: u64 = 120;
-const MAX_TIMEOUT_SECS: u64 = 300;
-const PREVIEW_BYTES: usize = 22 * 1024;
 
 #[async_trait]
 impl Tool for BashTool {
@@ -19,7 +13,7 @@ impl Tool for BashTool {
     }
 
     fn description(&self) -> &'static str {
-        "Run a shell command with bash in the working directory. Returns stdout and stderr. Commands are killed when the timeout expires."
+        "Run a shell command with bash in the working directory. Returns stdout and stderr. Commands are killed when the timeout expires. For background teammates, commands that are not read-only are serialised with other teammates, and git commands that rewrite the checkout or push are refused."
     }
 
     fn schema(&self) -> Value {
@@ -52,90 +46,7 @@ impl Tool for BashTool {
             .unwrap_or(DEFAULT_TIMEOUT_SECS)
             .clamp(1, MAX_TIMEOUT_SECS);
 
-        let mut cmd = match super::sandbox::build_command(command, &ctx.cwd, ctx.sandbox) {
-            Ok(cmd) => cmd,
-            Err(error) => return ToolOutput::error(error),
-        };
-
-        let child = match cmd.spawn() {
-            Ok(child) => child,
-            Err(error) => return ToolOutput::error(format!("cannot spawn shell: {error}")),
-        };
-        let pid = child.id();
-
-        let mut handle = tokio::spawn(async move { child.wait_with_output().await });
-        let started = Instant::now();
-
-        let outcome = tokio::select! {
-            _ = ctx.cancel.cancelled() => {
-                kill_process_group(pid);
-                let _ = tokio::time::timeout(Duration::from_secs(2), &mut handle).await;
-                return ToolOutput::error("command cancelled");
-            }
-            result = tokio::time::timeout(Duration::from_secs(timeout), &mut handle) => result,
-        };
-
-        let output = match outcome {
-            Err(_elapsed) => {
-                kill_process_group(pid);
-                let _ = tokio::time::timeout(Duration::from_secs(2), &mut handle).await;
-                return ToolOutput::error(format!(
-                    "command timed out after {timeout}s and was killed"
-                ));
-            }
-            Ok(Err(join_error)) => {
-                return ToolOutput::error(format!("command task failed: {join_error}"));
-            }
-            Ok(Ok(Err(io_error))) => {
-                return ToolOutput::error(format!("command failed: {io_error}"));
-            }
-            Ok(Ok(Ok(output))) => output,
-        };
-
-        let elapsed = started.elapsed();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-
-        let mut combined = String::new();
-        if !stdout.trim_end().is_empty() {
-            combined.push_str(stdout.trim_end());
-        }
-        if !stderr.trim_end().is_empty() {
-            if !combined.is_empty() {
-                combined.push('\n');
-            }
-            combined.push_str("[stderr]\n");
-            combined.push_str(stderr.trim_end());
-        }
-        if combined.is_empty() {
-            combined.push_str("(no output)");
-        }
-
-        let (mut text, truncated) = head_tail(&combined, PREVIEW_BYTES);
-        if truncated
-            && let Ok(mut file) = tempfile::NamedTempFile::new() {
-                use std::io::Write;
-                if file.write_all(combined.as_bytes()).is_ok()
-                    && let Ok((_, path)) = file.keep() {
-                        text.push_str(&format!("\n[full output: {}]", path.display()));
-                    }
-            }
-
-        if let Some(code) = output.status.code() {
-            if code != 0 {
-                text.push_str(&format!("\n[exit code: {code}]"));
-            }
-        } else {
-            text.push_str("\n[killed by signal]");
-        }
-        if elapsed.as_secs() >= 1 {
-            text.push_str(&format!("\n[elapsed: {:.1}s]", elapsed.as_secs_f64()));
-        }
-
-        ToolOutput {
-            content: text,
-            is_error: !output.status.success(),
-        }
+        exec::run_shell(command, ctx, timeout).await
     }
 
     fn summary(&self, args: &Value) -> String {
@@ -149,31 +60,6 @@ impl Tool for BashTool {
     }
 }
 
-#[cfg(unix)]
-pub(crate) fn kill_process_group(pid: Option<u32>) {
-    if let Some(pid) = pid {
-        // Negative pid targets the whole process group created by process_group(0).
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn kill_process_group(pid: Option<u32>) {
-    if let Some(pid) = pid {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-pub(crate) fn kill_process_group(_pid: Option<u32>) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +72,8 @@ mod tests {
             cwd: dir.to_path_buf(),
             cancel: CancellationToken::new(),
             todos: Arc::new(Mutex::new(Vec::new())),
+            suggestions: Arc::new(Mutex::new(Vec::new())),
+            files: None,
             checkpoints: crate::tools::checkpoint::CheckpointStore::new(),
             sandbox: crate::config::SandboxMode::Auto,
         }
@@ -229,9 +117,88 @@ mod tests {
     async fn times_out() {
         let dir = tempfile::tempdir().unwrap();
         let out = BashTool
-            .execute(&json!({"command": "sleep 5", "timeout": 1}), &ctx(dir.path()))
+            .execute(
+                &json!({"command": "sleep 5", "timeout": 1}),
+                &ctx(dir.path()),
+            )
             .await;
         assert!(out.is_error);
         assert!(out.content.contains("timed out"));
+    }
+
+    fn guarded(
+        dir: &std::path::Path,
+        agent: &str,
+        isolated: bool,
+        lease: Arc<crate::bash_guard::BashLease>,
+    ) -> ToolCtx {
+        let guard = crate::claims::FileGuard::new(crate::claims::Shared::new(), agent);
+        guard.set_bash_policy(Arc::new(crate::bash_guard::BashPolicy {
+            agent: agent.to_string(),
+            isolated,
+            lease,
+        }));
+        ToolCtx {
+            files: Some(guard),
+            ..ctx(dir)
+        }
+    }
+
+    #[tokio::test]
+    async fn teammates_get_their_own_agent_and_tmpdir() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = BashTool
+            .execute(
+                &json!({"command": "echo \"$MYBOT_AGENT:$TMPDIR\""}),
+                &guarded(
+                    dir.path(),
+                    "parser",
+                    false,
+                    crate::bash_guard::BashLease::new(),
+                ),
+            )
+            .await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(out.content.contains("parser:"), "{}", out.content);
+        assert!(out.content.contains("mybot-"), "{}", out.content);
+    }
+
+    #[tokio::test]
+    async fn a_shared_tree_refuses_git_history_rewrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = BashTool
+            .execute(
+                &json!({"command": "git reset --hard"}),
+                &guarded(
+                    dir.path(),
+                    "parser",
+                    false,
+                    crate::bash_guard::BashLease::new(),
+                ),
+            )
+            .await;
+        assert!(out.is_error);
+        assert!(out.content.contains("shared checkout"), "{}", out.content);
+    }
+
+    #[tokio::test]
+    async fn non_read_only_commands_wait_for_the_lease() {
+        let dir = tempfile::tempdir().unwrap();
+        let lease = crate::bash_guard::BashLease::new();
+        let first = guarded(dir.path(), "alice", false, lease.clone());
+        let second = guarded(dir.path(), "bob", false, lease);
+        let started = std::time::Instant::now();
+        let args = json!({"command": "sleep 0.4"});
+        let (a, b) = tokio::join!(
+            BashTool.execute(&args, &first),
+            BashTool.execute(&args, &second),
+        );
+        assert!(!a.is_error, "{}", a.content);
+        assert!(!b.is_error, "{}", b.content);
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(700),
+            "commands ran in parallel: {:?}",
+            started.elapsed()
+        );
     }
 }

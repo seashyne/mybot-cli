@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{Agent, AgentEvent, CompactOutcome};
 use crate::backlog::BacklogItem;
 use crate::permissions::Decision;
+use crate::suggest::Suggestion;
 use crate::tools::TodoItem;
 
 use super::composer::Composer;
@@ -92,6 +93,7 @@ pub struct App {
     pub composer: Composer,
     pub pending_images: Vec<crate::protocol::ImageAttachment>,
     pub todos: Vec<TodoItem>,
+    pub suggestions: Vec<Suggestion>,
     pub backlog: Vec<BacklogItem>,
     pub team: Option<crate::team::TeamSnapshot>,
     pub permission: Option<PermissionModal>,
@@ -123,6 +125,7 @@ impl App {
             composer: Composer::new(),
             pending_images: Vec::new(),
             todos: Vec::new(),
+            suggestions: Vec::new(),
             backlog: Vec::new(),
             team: None,
             permission: None,
@@ -149,10 +152,14 @@ impl App {
         self.info = Some((message.into(), Instant::now()));
     }
 
-    /// Reload the project backlog into the agent's system prompt.
+    /// Reload memory, scripts, and the project backlog into the system prompt.
     pub(super) fn refresh_system(&self, ctx: &Ctx) {
         let mut options = ctx.prompt.clone();
+        let (global_memory, memory) = crate::memory::MemoryStore::prompt_blocks(&self.cwd);
+        options.global_memory = global_memory;
+        options.memory = memory;
         options.backlog = crate::backlog::BacklogStore::load(&self.cwd).prompt_block();
+        options.scripts = crate::scripts::ScriptSet::discover(&self.cwd).prompt_block();
         let system = crate::prompt::build(&options);
         let agent = ctx.agent.clone();
         tokio::spawn(async move {
@@ -315,6 +322,7 @@ impl App {
                 self.streaming_active = false;
             }
             AgentEvent::Todos(todos) => self.todos = todos,
+            AgentEvent::Suggestions(items) => self.suggestions = items,
             AgentEvent::Team(snapshot) => self.team = Some(snapshot),
             AgentEvent::Error(message) => {
                 self.finish_streaming();

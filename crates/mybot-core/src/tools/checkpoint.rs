@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 const MAX_CHECKPOINTS: usize = 25;
-const MAX_SNAPSHOT_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct FileSnapshot {

@@ -186,3 +186,22 @@ fn clearing_todos_replays_an_empty_list() {
     let loaded = Session::open(session.id()).unwrap();
     assert!(loaded.todos.is_empty());
 }
+
+#[test]
+fn suggestions_round_trip_and_replace() {
+    let _guard = with_home();
+    let cwd = std::env::temp_dir();
+    let mut session = Session::create(&cwd, "mock", "mock-model").unwrap();
+    assert!(session.suggestions.is_empty());
+
+    let first = vec![crate::suggest::Suggestion {
+        title: "Add tests".into(),
+        why: "no coverage".into(),
+        priority: "high".into(),
+    }];
+    session.append_suggestions(&first).unwrap();
+    assert_eq!(Session::open(session.id()).unwrap().suggestions, first);
+
+    session.append_suggestions(&[]).unwrap();
+    assert!(Session::open(session.id()).unwrap().suggestions.is_empty());
+}

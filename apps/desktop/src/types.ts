@@ -50,6 +50,20 @@ export type TodoItem = {
   priority: string;
 };
 
+/// One follow-up task proposed by the agent after finishing work.
+export type Suggestion = {
+  title: string;
+  why: string;
+  priority: string;
+};
+
+export type BacklogItem = {
+  id: string;
+  content: string;
+  status: string;
+  priority: string;
+};
+
 export type AgentEvent =
   | { type: "turn_start"; step: number }
   | { type: "text_delta"; text: string }
@@ -65,6 +79,7 @@ export type AgentEvent =
   | { type: "compact_end"; status: string }
   | { type: "done"; stopReason: string }
   | { type: "todos"; todos: TodoItem[] }
+  | { type: "suggestions"; suggestions: Suggestion[] }
   | { type: "team"; team: unknown }
   | { type: "error"; message: string }
   | { type: "failed"; message: string };

@@ -30,6 +30,7 @@ fn agent(provider: Arc<dyn Provider>, dir: &std::path::Path) -> Agent {
         session: None,
         messages: Vec::new(),
         initial_todos: Vec::new(),
+        initial_suggestions: Vec::new(),
         retry: RetryPolicy::default(),
     })
 }
@@ -329,6 +330,7 @@ async fn todowrite_persists_todos_and_updates_the_system_prompt() {
         },
         messages: Vec::new(),
         todos: Vec::new(),
+        suggestions: Vec::new(),
         path: path.clone(),
     }));
 
@@ -374,6 +376,7 @@ async fn todowrite_persists_todos_and_updates_the_system_prompt() {
         session: Some(session.clone()),
         messages: Vec::new(),
         initial_todos: Vec::new(),
+        initial_suggestions: Vec::new(),
         retry: RetryPolicy::default(),
     });
 

@@ -12,7 +12,34 @@ pub struct IsolatedWorktree {
     pub path: PathBuf,
 }
 
+/// A worktree that is waiting to be reviewed and merged.
+#[derive(Debug, Clone)]
+pub struct WorktreeHandle {
+    pub repo_root: PathBuf,
+    pub path: PathBuf,
+}
+
+impl From<&IsolatedWorktree> for WorktreeHandle {
+    fn from(worktree: &IsolatedWorktree) -> Self {
+        Self {
+            repo_root: worktree.repo_root.clone(),
+            path: worktree.path.clone(),
+        }
+    }
+}
+
 impl IsolatedWorktree {
+    /// Whether `cwd` is inside a git work tree. Outside one there is no
+    /// isolation to be had, so teammates share the checkout instead.
+    pub fn is_repo(cwd: &Path) -> bool {
+        Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .current_dir(cwd)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+
     /// Create a detached `git worktree` at HEAD for one teammate.
     pub fn create(cwd: &Path, name: &str) -> Result<Self, String> {
         let top = Command::new("git")
@@ -70,12 +97,80 @@ impl IsolatedWorktree {
 
     /// Remove the worktree cleanly from git metadata and disk.
     pub fn remove(&self) {
-        let _ = Command::new("git")
-            .args(["worktree", "remove", "--force"])
-            .arg(&self.path)
-            .current_dir(&self.repo_root)
-            .output();
+        remove_at(&self.repo_root, &self.path);
     }
+
+    /// Commit whatever is left uncommitted and merge that commit into the
+    /// repository's current branch. On conflict the merge is aborted, the
+    /// worktree is kept, and the error names the conflicting files.
+    pub fn merge_into_branch(&self, name: &str) -> Result<String, String> {
+        if git(&self.path, &["status", "--porcelain"])?.trim().is_empty() {
+            return Err(format!("teammate '{name}' left no changes to merge"));
+        }
+        git(&self.path, &["add", "-A"])?;
+        git(
+            &self.path,
+            &[
+                "-c",
+                "user.name=mybot",
+                "-c",
+                "user.email=mybot@localhost",
+                "commit",
+                "-q",
+                "-m",
+                &format!("mybot: teammate {name}"),
+            ],
+        )?;
+        let sha = git(&self.path, &["rev-parse", "HEAD"])?;
+        let branch = git(&self.repo_root, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .unwrap_or_else(|_| "HEAD".into());
+        let message = format!("merge teammate {name}");
+        let merge = git(
+            &self.repo_root,
+            &[
+                "-c",
+                "user.name=mybot",
+                "-c",
+                "user.email=mybot@localhost",
+                "merge",
+                "--no-ff",
+                "-m",
+                &message,
+                &sha,
+            ],
+        );
+        if let Err(error) = merge {
+            let _ = git(&self.repo_root, &["merge", "--abort"]);
+            return Err(format!(
+                "cannot merge '{name}' into {branch}: {error}\n\
+                 the merge was aborted; the work is still committed at {}",
+                self.path.display()
+            ));
+        }
+        let stat = git(&self.repo_root, &["diff", "--stat", "HEAD~1", "HEAD"]).unwrap_or_default();
+        Ok(format!("merged '{name}' into {branch}\n{stat}"))
+    }
+}
+
+/// Delete a worktree given only its handle.
+pub fn remove_at(repo_root: &Path, path: &Path) {
+    let _ = Command::new("git")
+        .args(["worktree", "remove", "--force"])
+        .arg(path)
+        .current_dir(repo_root)
+        .output();
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("git not available: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 #[cfg(test)]

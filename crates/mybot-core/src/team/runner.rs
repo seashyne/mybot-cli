@@ -45,8 +45,40 @@ impl Team {
             request.role.trim().to_string()
         };
 
-        self.register_member_with_model(&name, &role, resolved.label.clone())
-            .await?;
+        // Any teammate that can edit files runs in its own worktree, so parallel
+        // edits cannot collide with the lead or with each other. Create it
+        // before registering so a failure leaves no dangling member. Outside a
+        // git repository there is no worktree to create, so the teammate shares
+        // the checkout and relies on file claims instead.
+        let mut shared_tree = false;
+        let worktree = if request.isolate {
+            if IsolatedWorktree::is_repo(&self.runtime.cwd) {
+                Some(IsolatedWorktree::create(&self.runtime.cwd, &name).map_err(|error| {
+                    format!(
+                        "cannot isolate this teammate: {error}. A teammate with write tools must run in a git worktree; remove write/edit/edit_lines/patch/bash/script from `tools` to run it read-only"
+                    )
+                })?)
+            } else {
+                shared_tree = true;
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(wt) = &worktree {
+            self.remember_worktree(&name, wt.into()).await;
+        }
+
+        if let Err(error) = self
+            .register_member_with_model(&name, &role, resolved.label.clone())
+            .await
+        {
+            if let Some(wt) = &worktree {
+                wt.remove();
+                self.forget_worktree(&name).await;
+            }
+            return Err(error);
+        }
         self.publish().await;
 
         let team = self.clone();
@@ -55,17 +87,18 @@ impl Team {
             role,
             ..request
         };
-        tokio::spawn(async move { run(team, request, resolved).await });
+        tokio::spawn(async move { run(team, request, resolved, worktree, shared_tree).await });
         Ok(name)
     }
 }
 
-async fn run(team: Arc<Team>, request: TeammateRequest, resolved: ResolvedRuntime) {
-    let worktree = if request.isolate {
-        IsolatedWorktree::create(&team.runtime.cwd, &request.name).ok()
-    } else {
-        None
-    };
+async fn run(
+    team: Arc<Team>,
+    request: TeammateRequest,
+    resolved: ResolvedRuntime,
+    worktree: Option<IsolatedWorktree>,
+    shared_tree: bool,
+) {
     let cwd = worktree
         .as_ref()
         .map(|wt| wt.path.clone())
@@ -88,6 +121,15 @@ async fn run(team: Arc<Team>, request: TeammateRequest, resolved: ResolvedRuntim
             "<worktree>\nYou are running in an isolated git worktree at {}.\n\
              Edits here do not modify the lead's working copy.\n</worktree>",
             wt.path.display()
+        ));
+    }
+    if shared_tree {
+        system.push(format!(
+            "<shared-tree>\nThis project is not a git repository, so you share the working tree at {} with the lead and other agents.\n\
+             Edit only files you can claim; if a write is refused, do not retry — report the conflict instead.\n\
+             Do not run git commands that rewrite history.\n\
+             Shell commands that are not read-only run one at a time across the team.\n</shared-tree>",
+            team.runtime.cwd.display()
         ));
     }
 
@@ -116,15 +158,24 @@ async fn run(team: Arc<Team>, request: TeammateRequest, resolved: ResolvedRuntim
         session: None,
         messages: Vec::new(),
         initial_todos: Vec::new(),
+        initial_suggestions: Vec::new(),
         retry: resolved.retry,
     });
 
     let (tx, rx) = mpsc::channel(256);
     let collector = tokio::spawn(collect(rx, team.clone(), request.name.clone()));
     let cancel = team.cancellation();
+    let guard = team.file_guard(&request.name);
+    guard.set_bash_policy(Arc::new(crate::bash_guard::BashPolicy {
+        agent: request.name.clone(),
+        isolated: worktree.is_some(),
+        lease: team.bash.clone(),
+    }));
+    agent.set_file_claims(guard.clone());
     let result = agent.run_turn(&request.prompt, &tx, &cancel).await;
     drop(tx);
     let (text, trace) = collector.await.unwrap_or_default();
+    guard.release().await;
 
     let status = if result.is_ok() {
         MemberStatus::Done
@@ -148,8 +199,13 @@ async fn run(team: Arc<Team>, request: TeammateRequest, resolved: ResolvedRuntim
     if let Some(wt) = worktree {
         if let Some(changes) = wt.changes_summary() {
             report.push_str(&format!("\n{changes}\n"));
+            report.push_str(&format!(
+                "review the diff, then call merge_worktree with name \"{}\"\n",
+                request.name
+            ));
         } else {
             wt.remove();
+            team.forget_worktree(&request.name).await;
         }
     }
     if !trace.is_empty() {
@@ -175,6 +231,7 @@ fn rules(name: &str, role: &str) -> String {
          - Send a concise report to the lead with send_message (to: \"lead\") before you stop: what you did, what you found, and what you verified.\n\
          - Use check_messages when you are waiting for instructions from the lead.\n\
          - You cannot ask the user questions and you cannot spawn other teammates. If you are blocked, report it to the lead.\n\
+         - If a write is refused because another agent owns the file, do not retry it; finish what you can and report the conflict.\n\
          </teammate>"
     )
 }

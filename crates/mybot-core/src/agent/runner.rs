@@ -10,6 +10,7 @@ use crate::permissions::{PermissionEngine, Prompter};
 use crate::protocol::{ImageAttachment, Message, StopReason};
 use crate::providers::{CompletionRequest, EventStream, Provider, ProviderEvent, RetryPolicy};
 use crate::session::Session;
+use crate::suggest::Suggestion;
 use crate::tools::checkpoint::CheckpointStore;
 use crate::tools::{TodoItem, ToolRegistry};
 
@@ -17,9 +18,12 @@ use super::assembler::Assembler;
 use super::events::AgentEvent;
 
 mod compact;
+mod system;
 mod tools;
 #[cfg(test)]
 mod compact_tests;
+#[cfg(test)]
+mod suggest_tests;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +42,8 @@ pub struct AgentOptions {
     pub messages: Vec<Message>,
     /// Restored todo list when a session is resumed.
     pub initial_todos: Vec<TodoItem>,
+    /// Restored follow-up suggestions when a session is resumed.
+    pub initial_suggestions: Vec<Suggestion>,
     pub retry: RetryPolicy,
 }
 
@@ -64,6 +70,8 @@ pub struct Agent {
     session: Option<Arc<Mutex<Session>>>,
     messages: Vec<Message>,
     todos: Arc<Mutex<Vec<TodoItem>>>,
+    suggestions: Arc<Mutex<Vec<Suggestion>>>,
+    files: Option<Arc<crate::claims::FileGuard>>,
     checkpoints: CheckpointStore,
     hooks: Arc<crate::hooks::HookSet>,
     retry: RetryPolicy,
@@ -73,6 +81,7 @@ impl Agent {
     pub fn new(options: AgentOptions) -> Self {
         let hooks = Arc::new(crate::hooks::HookSet::load(&options.cwd));
         let initial_todos = options.initial_todos;
+        let initial_suggestions = options.initial_suggestions;
         let mut agent = Self {
             provider: options.provider,
             tools: options.tools,
@@ -87,11 +96,14 @@ impl Agent {
             session: options.session,
             messages: options.messages,
             todos: Arc::new(Mutex::new(initial_todos.clone())),
+            suggestions: Arc::new(Mutex::new(initial_suggestions.clone())),
+            files: None,
             checkpoints: CheckpointStore::new(),
             hooks,
             retry: options.retry,
         };
         agent.set_todos_system(&initial_todos);
+        agent.set_suggestions_system(&initial_suggestions);
         agent
     }
 
@@ -115,12 +127,36 @@ impl Agent {
         self.todos.clone()
     }
 
+    pub fn suggestions(&self) -> Arc<Mutex<Vec<Suggestion>>> {
+        self.suggestions.clone()
+    }
+
+    /// Share file claims and read stamps with the lead, teammates, and
+    /// sub-agents so two of them cannot edit the same file at once.
+    pub fn set_file_claims(&mut self, files: Arc<crate::claims::FileGuard>) {
+        self.files = Some(files);
+    }
+
+    pub fn file_claims(&self) -> Option<Arc<crate::claims::FileGuard>> {
+        self.files.clone()
+    }
+
+    /// Replace the proposed follow-ups, e.g. after the user accepted them into
+    /// the backlog. Keeps the `<suggestions>` prompt section in sync.
+    pub async fn set_suggestions(&mut self, items: Vec<Suggestion>) {
+        *self.suggestions.lock().await = items.clone();
+        self.set_suggestions_system(&items);
+    }
+
     /// Replace the system prompt, e.g. after the project backlog changed. The
-    /// live `<todos>` section is re-applied on top of the new prompt.
+    /// live `<todos>` and `<suggestions>` sections are re-applied on top of the
+    /// new prompt.
     pub async fn set_system(&mut self, system: Vec<String>) {
         self.system = system;
         let todos = self.todos.lock().await.clone();
+        let suggestions = self.suggestions.lock().await.clone();
         self.set_todos_system(&todos);
+        self.set_suggestions_system(&suggestions);
     }
 
     pub fn checkpoints(&self) -> CheckpointStore {
@@ -159,6 +195,10 @@ impl Agent {
         tx: &mpsc::Sender<AgentEvent>,
         cancel: &CancellationToken,
     ) -> Result<StopReason> {
+        // Claims live for one turn: clear last turn's before editing again.
+        if let Some(files) = &self.files {
+            files.release().await;
+        }
         self.checkpoints.begin_turn(input);
         self.maybe_auto_compact(tx, cancel).await;
         self.record(Message::user_with_images(input, images)).await;
@@ -334,52 +374,6 @@ impl Agent {
                 }
             }
         }
-    }
-
-    /// Clear the conversation and optionally switch to a new session ledger.
-    pub async fn reset(&mut self, session: Option<Arc<Mutex<Session>>>) {
-        self.reset_with(session, Vec::new()).await;
-    }
-
-    /// Replace the conversation with a loaded session's history and todos.
-    pub async fn reset_with(
-        &mut self,
-        session: Option<Arc<Mutex<Session>>>,
-        messages: Vec<Message>,
-    ) {
-        let todos = match &session {
-            Some(session) => session.lock().await.todos.clone(),
-            None => Vec::new(),
-        };
-        self.messages = messages;
-        self.session = session;
-        *self.todos.lock().await = todos.clone();
-        self.set_todos_system(&todos);
-    }
-
-    /// Keep a `<todos>` system section in sync with the live todo list, so a
-    /// resumed or compacted session still knows which item is in progress.
-    fn set_todos_system(&mut self, todos: &[TodoItem]) {
-        self.system.retain(|part| !part.trim_start().starts_with("<todos>"));
-        if todos.is_empty() {
-            return;
-        }
-        let mut block = String::from(
-            "<todos>\nCurrent session todo list, restored from the ledger. Continue from the in-progress item and update the list with `todowrite`.\n",
-        );
-        for todo in todos {
-            let marker = match todo.status.as_str() {
-                "completed" => "x",
-                "in_progress" => "~",
-                _ => " ",
-            };
-            block.push_str(&format!(
-                "- [{marker}] {} ({})\n",
-                todo.content, todo.priority
-            ));
-        }
-        block.push_str("</todos>");
-        self.system.push(block);
     }
 
     async fn record(&mut self, message: Message) {
