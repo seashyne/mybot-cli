@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Fixed
 
+- **The PTY test no longer hangs or fails on macOS** — the terminal draws panels
+  with cursor moves, so the raw stream can split a long sentence and the old
+  assertions ("added 2 task(s) to the backlog") matched only by luck. The test
+  now matches short fragments and proves the content through the backlog file.
+  Tearing the PTY down no longer waits forever for the killed child, so a
+  failed test can never block the whole CI run.
 - **Stale locks are released on macOS too** — the file claims and the shell
   lease decide whether the owning process is still alive by asking the kernel
   (`kill(pid, 0)`) instead of looking for `/proc/<pid>`. macOS has no `/proc`,
