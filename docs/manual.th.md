@@ -666,39 +666,42 @@ Sub-agent คือ agent ย่อยที่มี context แยกและ
 name: reviewer
 description: Review a diff for correctness
 tools: read, grep, glob
+model: openai/gpt-4.1
 ---
 You are a careful reviewer. Report findings as path:line.
 ```
 
-- โมเดลเรียกผ่าน tool `agent` พร้อม `prompt` และ `subagent_type` (ถ้ามี)
+- โมเดลเรียกผ่าน tool `agent` พร้อม `prompt`, `subagent_type` (ถ้ามี) และ `model` (`provider/model`, `provider` หรือชื่อโมเดล) เพื่อส่งงานไป API ที่ต่างจากตัวหลักได้
+- ถ้าเรียก `agent` หลายตัวในเทิร์นเดียว ระบบจะรันแบบขนาน (`Parallel`) พร้อมกันข้ามหลาย API ได้ทันที
+- ถ้าตั้งค่าไว้หลาย provider ใน `config.toml` (หรือมี local endpoint เช่น LM Studio / Ollama) `mybot` จะส่งบล็อก `<providers>` เข้า system prompt อัตโนมัติให้ตัวหลักรู้ว่ามี API ใดพร้อมใช้งาน
 - sub-agent ทำงานสูงสุด 24 model turns และตอบกลับเป็นรายงานพร้อม tool trace
 - sub-agent ถามผู้ใช้ไม่ได้; ถ้าติดปัญหาจะหยุดและอธิบาย
 - `/agents` แสดง definition ที่โหลดไว้
 
 ### 11.2 ทีม (teammates)
 
-เมื่องานแบ่งเป็นส่วนอิสระได้ ตัวหลัก (lead) เปิด teammate ทำงานเบื้องหลังได้
-โดยใช้กระดานงานและ inbox ร่วมกัน
+เมื่องานแบ่งเป็นส่วนอิสระได้ ตัวหลัก (lead) เปิด teammate ทำงานเบื้องหลังพร้อมกันได้
+โดยใช้กระดานงานและ inbox ร่วมกัน และกำหนด `model` (`provider/model`) แยกต่อคนได้
 
 | Tool | หน้าที่ |
 | --- | --- |
 | `task_create` | เพิ่มงานลงกระดาน |
 | `task_list` | ดูกระดานทั้งหมด |
 | `task_update` | เปลี่ยน status (`pending`, `in_progress`, `completed`) หรือ owner |
-| `spawn_teammate` | เปิด teammate พร้อมชื่อ, role, prompt และ tool subset |
+| `spawn_teammate` | เปิด teammate พร้อมชื่อ, role, prompt, tool subset, `model` (API แยก) และ `isolate` (git worktree แยก) |
 | `send_message` | ส่งข้อความถึง `lead` หรือ teammate คนอื่น |
 | `check_messages` | อ่าน inbox; ใส่ `wait_secs` เพื่อรอ teammate ทุกคนเสร็จก่อน |
 
 ลำดับการทำงานโดยทั่วไป:
 
 1. lead สร้าง task แล้ว assign owner
-2. lead เรียก `spawn_teammate` หนึ่งคนต่องาน
+2. lead เรียก `spawn_teammate` หนึ่งคนต่องาน (เลือก `model` ต่าง API กันได้ เช่น `anthropic/...`, `openai/...`, `lmstudio/...`)
 3. teammate อัปเดตกระดานเป็น `in_progress` → ทำงาน → `completed`
 4. teammate ส่งรายงานเข้า inbox ของ lead
 5. lead เรียก `check_messages` (อาจใส่ `wait_secs`) แล้วสรุปให้ผู้ใช้
 
-ระหว่างที่ทีมทำงาน TUI จะแสดงแผง `team` เหนือช่องพิมพ์ พร้อมสถานะและ tool
-ล่าสุดของแต่ละคน และ `/team` พิมพ์กระดานเต็ม
+ระหว่างที่ทีมทำงาน TUI จะแสดงแผง `team` เหนือช่องพิมพ์ พร้อมสถานะ, โมเดลที่ใช้,
+และ tool ล่าสุดของแต่ละคน และ `/team` พิมพ์กระดานเต็ม
 
 ข้อควรระวัง: teammate แต่ละคนคือบทสนทนาโมเดลแยก จึงมีค่าใช้จ่ายเพิ่ม ควรใช้
 เมื่องานแยกส่วนได้จริงและมีประโยชน์จากการทำพร้อมกัน

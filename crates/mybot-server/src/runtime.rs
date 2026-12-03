@@ -33,10 +33,14 @@ pub async fn open_slot(
     let memory = MemoryStore::load(&cwd);
     let backlog = BacklogStore::load(&cwd);
     let agents = Arc::new(AgentSet::discover(&cwd));
+    let mut append = Vec::new();
+    if let Some(providers_block) = prompt::providers_prompt_block(config) {
+        append.push(providers_block);
+    }
     let system = prompt::build(&PromptOptions {
         cwd: cwd.clone(),
         system_override: None,
-        append: Vec::new(),
+        append,
         skills: skills.prompt_block(),
         memory: memory.prompt_block(),
         backlog: backlog.prompt_block(),
@@ -68,6 +72,7 @@ pub async fn open_slot(
 
     let runtime = Arc::new(AgentRuntime {
         provider: provider.clone(),
+        config: Some(Arc::new(std::sync::RwLock::new(config.clone()))),
         permissions: permissions.clone(),
         prompter: prompter.clone() as Arc<dyn Prompter>,
         base_system: system.clone(),

@@ -18,7 +18,7 @@ mod tool;
 #[cfg(test)]
 mod tests;
 
-pub use tool::{AgentRuntime, AgentTool};
+pub use tool::{AgentRuntime, AgentTool, ResolvedRuntime};
 
 use std::path::{Path, PathBuf};
 
@@ -30,6 +30,8 @@ pub struct AgentDefinition {
     pub description: String,
     /// `None` means every built-in tool (except `agent` itself).
     pub tools: Option<Vec<String>>,
+    /// Optional `provider/model` override from frontmatter.
+    pub model: Option<String>,
     pub body: String,
     pub path: PathBuf,
 }
@@ -85,7 +87,12 @@ impl AgentSet {
             "<subagents>\nDelegate a focused, self-contained task with the `agent` tool.\n",
         );
         for agent in &self.agents {
-            block.push_str(&format!("- {}: {}\n", agent.name, agent.description));
+            let model_note = agent
+                .model
+                .as_deref()
+                .map(|m| format!(" [model: {m}]"))
+                .unwrap_or_default();
+            block.push_str(&format!("- {}{model_note}: {}\n", agent.name, agent.description));
         }
         block.push_str("</subagents>");
         Some(block)
@@ -138,10 +145,15 @@ fn load_agent(path: &Path) -> Option<AgentDefinition> {
             .filter(|name| !name.is_empty())
             .collect::<Vec<_>>()
     });
+    let model = meta
+        .get("model")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
     Some(AgentDefinition {
         name,
         description,
         tools,
+        model,
         body: body.trim().to_string(),
         path: path.to_path_buf(),
     })

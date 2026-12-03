@@ -40,8 +40,8 @@ const BASE_PROMPT: &str = r#"You are mybot, a terminal coding agent working insi
 - `web_fetch` fetches public http/https documentation or pages (asks permission).
 - `memory` reads and updates durable project notes.
 - `backlog` keeps the project task list that survives new sessions.
-- `agent` delegates a focused task to a sub-agent when `<subagents>` is listed.
-- Team tools `task_create`, `task_list`, `task_update`, `send_message`, `check_messages`, and `spawn_teammate` coordinate background teammates.
+- `agent` delegates a focused task to a sub-agent; pass `model: "provider/model"` to use a different configured API/model, and emit multiple `agent` calls in one turn to run them in parallel.
+- Team tools `task_create`, `task_list`, `task_update`, `send_message`, `check_messages`, and `spawn_teammate` coordinate background teammates (each teammate can optionally set its own `model: "provider/model"`).
 - Tools named `mcp__<server>__<tool>` come from configured MCP servers; read their descriptions before calling.
 
 ## Memory
@@ -95,6 +95,23 @@ pub fn build(options: &PromptOptions) -> Vec<String> {
     }
     parts.extend(options.append.iter().cloned());
     parts
+}
+
+/// System-prompt block listing configured providers that can be targeted by
+/// `agent` and `spawn_teammate` via `model: "provider/model"`.
+pub fn providers_prompt_block(config: &crate::config::Config) -> Option<String> {
+    let models = config.ready_provider_models();
+    if models.len() <= 1 {
+        return None;
+    }
+    let mut block = String::from(
+        "<providers>\nConfigured APIs/models you can assign in parallel via `model` on `agent` or `spawn_teammate`:\n",
+    );
+    for entry in models {
+        block.push_str(&format!("- {entry}\n"));
+    }
+    block.push_str("</providers>");
+    Some(block)
 }
 
 fn environment_block(cwd: &std::path::Path) -> String {

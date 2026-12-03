@@ -41,6 +41,7 @@ pub struct Ctx {
     pub permissions: Arc<crate::permissions::PermissionEngine>,
     pub tools: Arc<crate::tools::ToolRegistry>,
     pub checkpoints: crate::tools::checkpoint::CheckpointStore,
+    pub runtime: Arc<crate::subagents::AgentRuntime>,
     /// Prompt parts used to rebuild the system prompt when the backlog changes.
     pub prompt: crate::prompt::PromptOptions,
 }

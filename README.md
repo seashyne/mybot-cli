@@ -483,25 +483,31 @@ Define reusable sub-agents as markdown files in `~/.mybot/agents/<name>.md` or
 name: reviewer
 description: Review a diff for correctness
 tools: read, grep, glob
+model: openai/gpt-4.1
 ---
 You are a careful reviewer. Report findings as path:line.
 ```
 
-The model calls the `agent` tool with a prompt and an optional `subagent_type`;
-the sub-agent has its own context, a 24-step cap, and only the listed tools.
-`/agents` lists what is installed.
+The lead model calls the `agent` tool with a prompt, an optional `subagent_type`,
+and an optional `model` (`provider/model`, `provider`, or model id) to route that
+sub-agent to any configured API; multiple `agent` calls in the same turn run in
+parallel, each with its own context, a 24-step cap, and only the listed tools.
+When multiple providers are configured in `config.toml` (or local servers like
+LM Studio / Ollama), `mybot` injects a `<providers>` block into the system
+prompt so the lead knows which APIs are ready. `/agents` lists what is installed.
 
-For larger jobs the lead can run a team. Teammates work in the background with
-the same provider and permission engine, share a task board, and send reports to
-the lead's inbox:
+For larger jobs the lead can run a team. Teammates work in the background using
+either the lead's provider or their own `model` (`provider/model`) override,
+share a task board and permission engine, and send reports to the lead's inbox:
 
 - `task_create`, `task_list`, `task_update` — the shared board
-- `spawn_teammate` — start a teammate with a name, role, prompt, and optional tool subset
+- `spawn_teammate` — start a teammate with a name, role, prompt, optional tool subset, optional `model` override, and optional git worktree `isolate`
 - `send_message`, `check_messages` — inboxes (`check_messages` can wait for teammates to finish)
 
 The TUI shows running teammates above the composer, and `/team` prints the full
-board. Each teammate is a separate model conversation, so it costs tokens; keep
-teams for work that actually splits into independent parts.
+board (including each member's model). Each sub-agent or teammate is a separate
+model conversation, so it costs tokens; keep teams for work that actually splits
+into independent parts.
 
 ## Permissions
 

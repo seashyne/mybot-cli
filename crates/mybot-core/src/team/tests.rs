@@ -22,6 +22,7 @@ use crate::tools::{ToolCtx, ToolRegistry};
 fn runtime(provider: Arc<dyn Provider>, cwd: PathBuf) -> AgentRuntime {
     AgentRuntime {
         provider,
+        config: None,
         permissions: Arc::new(PermissionEngine::new(
             PermissionMode::Auto,
             cwd.clone(),
@@ -89,6 +90,7 @@ async fn teammate_runs_in_background_and_reports_to_the_lead() {
             prompt: "fix the parser".into(),
             tools: None,
             isolate: false,
+            model: None,
         })
         .await
         .unwrap();
@@ -118,6 +120,7 @@ async fn duplicate_teammate_names_are_rejected() {
             prompt: "review".into(),
             tools: None,
             isolate: false,
+            model: None,
         })
         .await
         .unwrap_err();
@@ -191,4 +194,55 @@ async fn snapshot_renders_tasks_and_members() {
     assert!(text.contains("[completed] t1 — fix parser @alice"));
     assert!(text.contains("members (1, 0 running)"));
     assert!(text.contains("alice"));
+}
+
+#[tokio::test]
+async fn spawn_validates_explicit_model_and_records_it_on_member() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = crate::config::Config::default();
+    cfg.providers.insert(
+        "local".into(),
+        crate::config::ProviderConfig {
+            base_url: Some("http://127.0.0.1:1234/v1".into()),
+            model: Some("qwen2.5".into()),
+            ..crate::config::ProviderConfig::defaults_for(crate::config::ProviderKind::OpenAi)
+        },
+    );
+    let mut rt = runtime(Arc::new(MockProvider::simple("unused")), dir.path().to_path_buf());
+    rt.config = Some(Arc::new(std::sync::RwLock::new(cfg)));
+    let (tx, _rx) = mpsc::channel(32);
+    let team = Arc::new(Team::new(Arc::new(rt), tx));
+
+    // Unconfigured provider fails immediately without leaving a dangling member.
+    let err = team
+        .spawn(TeammateRequest {
+            name: "bad".into(),
+            role: "worker".into(),
+            prompt: "do work".into(),
+            tools: None,
+            isolate: false,
+            model: Some("nonexistent/m".into()),
+        })
+        .await
+        .unwrap_err();
+    assert!(err.contains("unknown provider"), "got {err}");
+    assert!(team.members().await.is_empty());
+
+    // Valid provider/model registers immediately with its resolved model label.
+    let name = team
+        .spawn(TeammateRequest {
+            name: "worker-a".into(),
+            role: "coder".into(),
+            prompt: "say hi".into(),
+            tools: None,
+            isolate: false,
+            model: Some("local/qwen2.5".into()),
+        })
+        .await
+        .unwrap();
+    let members = team.members().await;
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].name, name);
+    assert_eq!(members[0].model.as_deref(), Some("local/qwen2.5"));
+    assert!(team.wait_idle(Duration::from_secs(3)).await);
 }

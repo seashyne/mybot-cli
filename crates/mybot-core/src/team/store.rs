@@ -35,6 +35,8 @@ impl MemberStatus {
 pub struct Member {
     pub name: String,
     pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub status: MemberStatus,
     /// Latest tool activity while running, e.g. "read src/parser.rs".
     pub activity: Option<String>,
@@ -216,6 +218,15 @@ impl Team {
     }
 
     pub async fn register_member(&self, name: &str, role: &str) -> Result<(), String> {
+        self.register_member_with_model(name, role, None).await
+    }
+
+    pub async fn register_member_with_model(
+        &self,
+        name: &str,
+        role: &str,
+        model: Option<String>,
+    ) -> Result<(), String> {
         let mut members = self.members.lock().await;
         if members.iter().any(|member| member.name == name) {
             return Err(format!("teammate '{name}' already exists"));
@@ -223,6 +234,7 @@ impl Team {
         members.push(Member {
             name: name.to_string(),
             role: role.to_string(),
+            model,
             status: MemberStatus::Running,
             activity: None,
             result: None,

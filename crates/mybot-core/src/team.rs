@@ -83,8 +83,13 @@ pub fn render_snapshot(snapshot: &TeamSnapshot) -> String {
             snapshot.running()
         ));
         for member in &snapshot.members {
+            let model_note = member
+                .model
+                .as_deref()
+                .map(|m| format!(" [{m}]"))
+                .unwrap_or_default();
             text.push_str(&format!(
-                "    {:<14} {:<12} {}\n",
+                "    {:<14} {:<12} {}{model_note}\n",
                 member.name,
                 member.role,
                 member.status.label()

@@ -109,10 +109,14 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     let backlog = crate::backlog::BacklogStore::load(&cwd);
     let mcp = Arc::new(crate::mcp::McpManager::start(&cwd).await);
     let agents = Arc::new(crate::subagents::AgentSet::discover(&cwd));
+    let mut append = options.append_system.clone();
+    if let Some(providers_block) = prompt::providers_prompt_block(&config) {
+        append.push(providers_block);
+    }
     let prompt_options = PromptOptions {
         cwd: cwd.clone(),
         system_override: options.system_override.clone(),
-        append: options.append_system.clone(),
+        append,
         skills: skills.prompt_block(),
         memory: memory.prompt_block(),
         backlog: backlog.prompt_block(),
@@ -152,6 +156,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
 
     let runtime = Arc::new(crate::subagents::AgentRuntime {
         provider: provider.clone(),
+        config: Some(Arc::new(std::sync::RwLock::new(config))),
         permissions: permissions.clone(),
         prompter: prompter.clone(),
         base_system: system.clone(),
@@ -168,7 +173,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(512);
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel::<UiEvent>();
     let team = Arc::new(crate::team::Team::new(runtime.clone(), tx.clone()));
-    registry.register(Arc::new(crate::subagents::AgentTool::new(runtime)));
+    registry.register(Arc::new(crate::subagents::AgentTool::new(runtime.clone())));
     crate::team::register_lead(&mut registry, team.clone());
     let tools = Arc::new(registry);
 
@@ -227,6 +232,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         permissions: permissions.clone(),
         tools,
         checkpoints,
+        runtime,
         prompt: prompt_options,
     };
 

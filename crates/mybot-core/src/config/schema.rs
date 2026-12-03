@@ -172,6 +172,28 @@ impl Config {
         self.providers.keys().map(String::as_str).collect()
     }
 
+    /// Configured `provider/model` pairs that already have a key or point at localhost.
+    pub fn ready_provider_models(&self) -> Vec<String> {
+        self.providers
+            .iter()
+            .filter_map(|(name, cfg)| {
+                let base_url = cfg
+                    .base_url
+                    .as_deref()
+                    .unwrap_or_else(|| cfg.kind.default_base_url());
+                if !has_key_hint(cfg) && !is_local_url(base_url) {
+                    return None;
+                }
+                let model = cfg
+                    .model
+                    .as_deref()
+                    .filter(|m| !m.trim().is_empty())
+                    .unwrap_or_else(|| cfg.kind.default_model());
+                Some(format!("{name}/{model}"))
+            })
+            .collect()
+    }
+
     /// True when at least one provider has a key or points at a local server,
     /// i.e. `resolve` can succeed without asking the user anything.
     pub fn is_configured(&self) -> bool {

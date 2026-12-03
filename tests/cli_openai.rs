@@ -235,3 +235,78 @@ async fn exec_writes_code_edits_and_runs_tests_end_to_end() {
     assert!(final_code.contains("val=4"));
     assert_eq!(*turns.lock().unwrap(), 5);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exec_dispatches_parallel_agents_across_different_apis() {
+    use serde_json::json;
+
+    async fn mock_worker(tag: &'static str) -> String {
+        let handler = move || async move {
+            let chunk = json!({
+                "id": tag,
+                "choices": [{
+                    "index": 0,
+                    "delta": { "content": format!("reply from {tag}") },
+                    "finish_reason": "stop"
+                }]
+            });
+            ([("content-type", "text/event-stream")], format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+        };
+        let app = Router::new().route("/v1/chat/completions", post(handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}/v1")
+    }
+
+    let worker_a_url = mock_worker("api-alpha").await;
+    let worker_b_url = mock_worker("api-beta").await;
+    let turns = Arc::new(Mutex::new(0usize));
+    let turns_clone = turns.clone();
+    let lead_chat = move |body: String| {
+        let turns = turns_clone.clone();
+        async move {
+            let mut turn = turns.lock().unwrap();
+            *turn += 1;
+            let sse = if *turn == 1 {
+                assert!(body.contains("<providers>"), "expected providers hint in prompt");
+                let c0 = json!({"id": "l1", "choices": [{"index": 0, "delta": {"tool_calls": [
+                    {"index": 0, "id": "a1", "type": "function", "function": {"name": "agent", "arguments": json!({"description": "ask alpha", "prompt": "hi", "model": "alpha/m-a"}).to_string()}},
+                    {"index": 1, "id": "a2", "type": "function", "function": {"name": "agent", "arguments": json!({"description": "ask beta", "prompt": "hi", "model": "beta/m-b"}).to_string()}}
+                ]}, "finish_reason": "tool_calls"}]});
+                format!("data: {c0}\n\ndata: [DONE]\n\n")
+            } else {
+                assert!(body.contains("reply from api-alpha"), "missing alpha result: {body}");
+                assert!(body.contains("reply from api-beta"), "missing beta result: {body}");
+                let c1 = json!({"id": "l2", "choices": [{"index": 0, "delta": {"content": "Combined alpha and beta."}, "finish_reason": "stop"}]});
+                format!("data: {c1}\n\ndata: [DONE]\n\n")
+            };
+            ([("content-type", "text/event-stream")], sse)
+        }
+    };
+    let lead_app = Router::new()
+        .route("/v1/models", get(models_handler))
+        .route("/v1/chat/completions", post(lead_chat));
+    let lead_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let lead_addr = lead_listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(lead_listener, lead_app).await.unwrap() });
+
+    let home = tempfile::tempdir().unwrap();
+    let cfg = format!(
+        "default_provider = \"lead\"\n\n\
+         [providers.lead]\nkind = \"openai\"\nbase_url = \"http://{lead_addr}/v1\"\nmodel = \"auto\"\n\n\
+         [providers.alpha]\nkind = \"openai\"\nbase_url = \"{worker_a_url}\"\nmodel = \"m-a\"\n\n\
+         [providers.beta]\nkind = \"openai\"\nbase_url = \"{worker_b_url}\"\nmodel = \"m-b\"\n"
+    );
+    std::fs::write(home.path().join("config.toml"), cfg).unwrap();
+
+    Command::cargo_bin("mybot")
+        .unwrap()
+        .args(["exec", "run alpha and beta in parallel"])
+        .env("MYBOT_HOME", home.path())
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Combined alpha and beta."));
+}

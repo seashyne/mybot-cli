@@ -9,6 +9,7 @@ use super::store::MemberStatus;
 use super::tools::register_member;
 use super::worktree::IsolatedWorktree;
 use super::Team;
+use crate::subagents::ResolvedRuntime;
 
 const MAX_STEPS: usize = 32;
 const MAX_REPORT_BYTES: usize = 16 * 1024;
@@ -22,6 +23,8 @@ pub struct TeammateRequest {
     pub tools: Option<Vec<String>>,
     /// When true, run the teammate in an isolated detached git worktree.
     pub isolate: bool,
+    /// Optional `provider/model` override so the teammate uses a different API/model.
+    pub model: Option<String>,
 }
 
 impl Team {
@@ -35,13 +38,15 @@ impl Team {
         if request.prompt.trim().is_empty() {
             return Err("teammate prompt is empty".to_string());
         }
+        let resolved = self.runtime.resolve_model(request.model.as_deref())?;
         let role = if request.role.trim().is_empty() {
             "teammate".to_string()
         } else {
             request.role.trim().to_string()
         };
 
-        self.register_member(&name, &role).await?;
+        self.register_member_with_model(&name, &role, resolved.label.clone())
+            .await?;
         self.publish().await;
 
         let team = self.clone();
@@ -50,12 +55,12 @@ impl Team {
             role,
             ..request
         };
-        tokio::spawn(async move { run(team, request).await });
+        tokio::spawn(async move { run(team, request, resolved).await });
         Ok(name)
     }
 }
 
-async fn run(team: Arc<Team>, request: TeammateRequest) {
+async fn run(team: Arc<Team>, request: TeammateRequest, resolved: ResolvedRuntime) {
     let worktree = if request.isolate {
         IsolatedWorktree::create(&team.runtime.cwd, &request.name).ok()
     } else {
@@ -98,20 +103,20 @@ async fn run(team: Arc<Team>, request: TeammateRequest) {
     register_member(&mut registry, team.clone(), &request.name);
 
     let mut agent = Agent::new(AgentOptions {
-        provider: team.runtime.provider.clone(),
+        provider: resolved.provider,
         tools: Arc::new(registry),
         permissions,
         prompter: team.runtime.prompter.clone(),
         system,
         cwd,
-        max_tokens: team.runtime.max_tokens,
-        temperature: team.runtime.temperature,
-        thinking_budget: team.runtime.thinking_budget,
+        max_tokens: resolved.max_tokens,
+        temperature: resolved.temperature,
+        thinking_budget: resolved.thinking_budget,
         max_steps: Some(MAX_STEPS),
         session: None,
         messages: Vec::new(),
         initial_todos: Vec::new(),
-        retry: team.runtime.retry,
+        retry: resolved.retry,
     });
 
     let (tx, rx) = mpsc::channel(256);

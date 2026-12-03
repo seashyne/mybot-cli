@@ -43,6 +43,10 @@ impl Tool for SpawnTeammate {
                 "isolate": {
                     "type": "boolean",
                     "description": "Run this teammate in an isolated detached git worktree so parallel edits cannot collide"
+                },
+                "model": {
+                    "type": "string",
+                    "description": "Optional provider/model override (e.g. 'openai/gpt-5', 'deepseek/deepseek-chat', 'lmstudio/qwen2.5-7b-instruct') to run this teammate on a different API"
                 }
             },
             "required": ["name", "prompt"]
@@ -74,6 +78,12 @@ impl Tool for SpawnTeammate {
             .get("isolate")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let model = args
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
 
         let request = TeammateRequest {
             name: name.to_string(),
@@ -81,6 +91,7 @@ impl Tool for SpawnTeammate {
             prompt: prompt.to_string(),
             tools,
             isolate,
+            model,
         };
         match self.team.spawn(request).await {
             Ok(name) => ToolOutput::ok(format!(
@@ -92,9 +103,21 @@ impl Tool for SpawnTeammate {
 
     fn summary(&self, args: &Value) -> String {
         let name = args.get("name").and_then(Value::as_str).unwrap_or("?");
-        match args.get("role").and_then(Value::as_str) {
-            Some(role) if !role.trim().is_empty() => format!("{name} · {role}"),
-            _ => name.to_string(),
+        let role = args
+            .get("role")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let model = args
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        match (role, model) {
+            (Some(r), Some(m)) => format!("{name} · {r} [{m}]"),
+            (Some(r), None) => format!("{name} · {r}"),
+            (None, Some(m)) => format!("{name} [{m}]"),
+            (None, None) => name.to_string(),
         }
     }
 }

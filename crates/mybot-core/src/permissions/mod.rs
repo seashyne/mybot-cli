@@ -165,9 +165,9 @@ impl PermissionEngine {
             "bg_output" | "bg_stop" => true,
             "read" | "grep" | "glob" => tool_path.map(|p| is_inside(&self.cwd, p)).unwrap_or(true),
             "write" | "edit" => tool_path.map(|p| is_inside(&self.cwd, p)).unwrap_or(false),
-            "todowrite" | "memory" => true,
-            "task_create" | "task_list" | "task_update" | "send_message" | "check_messages"
-            | "spawn_teammate" => true,
+            "todowrite" | "memory" | "backlog" => true,
+            "agent" | "task_create" | "task_list" | "task_update" | "send_message"
+            | "check_messages" | "spawn_teammate" => true,
             _ => false,
         }
     }

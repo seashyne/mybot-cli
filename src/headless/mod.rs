@@ -49,10 +49,14 @@ pub async fn run(options: ExecOptions) -> Result<()> {
         eprintln!("mybot: mcp: {warning}");
     }
     let agents = Arc::new(crate::subagents::AgentSet::discover(&cwd));
+    let mut append = options.append_system.clone();
+    if let Some(providers_block) = prompt::providers_prompt_block(&config) {
+        append.push(providers_block);
+    }
     let system = prompt::build(&PromptOptions {
         cwd: cwd.clone(),
         system_override: options.system_override.clone(),
-        append: options.append_system.clone(),
+        append,
         skills: skills.prompt_block(),
         memory: memory.prompt_block(),
         backlog: backlog.prompt_block(),
@@ -79,6 +83,7 @@ pub async fn run(options: ExecOptions) -> Result<()> {
 
     let runtime = Arc::new(crate::subagents::AgentRuntime {
         provider: provider.clone(),
+        config: Some(Arc::new(std::sync::RwLock::new(config))),
         permissions: permissions.clone(),
         prompter: prompter.clone(),
         base_system: system.clone(),

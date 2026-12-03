@@ -312,6 +312,7 @@ impl App {
                 Err(err) => {
                     if err.to_string().contains("API key") {
                         let _ = config.save();
+                        ctx.runtime.update_config(config);
                         needs_key_prompt = true;
                     }
                     return Err(err);
@@ -321,6 +322,7 @@ impl App {
             let built: Arc<dyn crate::providers::Provider> =
                 Arc::from(providers::build(&resolved)?);
             config.save()?;
+            ctx.runtime.update_config(config);
 
             let thinking_budget = resolved.thinking_budget;
             let swap = ProviderSwap {

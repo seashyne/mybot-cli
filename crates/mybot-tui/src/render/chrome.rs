@@ -235,6 +235,10 @@ pub(super) fn draw_team(frame: &mut Frame, app: &App, area: Rect) {
             (Some(activity), MemberStatus::Running) => activity.clone(),
             _ => member.status.label().to_string(),
         };
+        let detail = match &member.model {
+            Some(model) => format!("[{model}] {detail}"),
+            None => detail,
+        };
         lines.push(Line::from(vec![
             Span::styled(format!(" {marker} "), Style::default().fg(color)),
             Span::styled(
