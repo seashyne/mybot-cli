@@ -8,8 +8,44 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+Precise multi-file editing, agent-suggested next steps, and a team that runs in
+parallel without trampling files, git state, or a shared build.
+
 ### Added
 
+- **Teammate shell side effects are bounded** — a non-read-only `bash`/`script`
+  command takes a per-checkout lease (in-process and mirrored to
+  `$MYBOT_HOME/claims/<repo>/bash.lock`), so two teammates never build, migrate,
+  or bind a port at once; read-only commands skip the wait. Teammates cannot
+  rewrite the shared checkout with `git` (`reset`, `commit`, `checkout`,
+  `clean`, `rebase`, …) and cannot `git push`; each gets its own `TMPDIR` and
+  `MYBOT_AGENT`. `bg_start` gets the same `git` guard.
+- **Team handoff that survives separate windows** — file claims are mirrored to
+  `$MYBOT_HOME/claims/<repo>/`, so a second mybot process in the same repository
+  sees the same locks (pid liveness plus a 12 h backstop clear abandoned ones).
+  `merge_worktree` commits a teammate's worktree and merges it into the current
+  branch with `git merge --no-ff`, aborting cleanly on conflict and keeping the
+  worktree; `/team` lists teammates awaiting a merge. Outside a git repository
+  write-capable teammates now share the checkout with claims instead of failing.
+- **Precise edits and patches** — `edit_lines` replaces whole line ranges
+  (1-based, bottom-up, optional `expectedText` guard, CRLF-safe), and `patch`
+  applies multi-file unified diffs all-or-nothing after validating every hunk.
+  Both refuse paths outside the working directory and keep `/undo` snapshots.
+- **Script modules** — reusable scripts live in
+  `~/.mybot/scripts/<name>/` or `<project>/.mybot/scripts/<name>/` with a
+  `SCRIPT.md` and an entry file. The `script` tool lists, reads, writes, and runs
+  them through the same sandbox, timeout, and output caps as `bash`; modules are
+  listed in the system prompt and `script run` always asks for permission.
+- **Global memory** — `~/.mybot/memory/global` is shared by every project,
+  injected as `<global-memory>` before the project block, and managed with
+  `memory scope="global"`, `/remember --global`, `/memory --global`, or
+  `mybot memory --global`. Global writes require permission.
+- **Token-efficient reads and safe writes** — `read` gains `mode: "outline"`
+  (symbols for Rust/JS/TS/Python/Go, headings, JSON/TOML/YAML keys, CSV columns)
+  and refuses files over 8 MiB; `write` gains `append`; all file writes now go
+  through a temp-file + rename helper so a crash never leaves a partial file.
 - **Tunnel reconnect in the Android client** — the SSH forwarder now notices a
   dropped link (thread exit, or unanswered keep-alives) and redials with a
   1 s → 16 s backoff, showing `reconnecting (attempt N)…` in the chat header and
@@ -24,6 +60,22 @@ and this project adheres to
   `--no-print-token` keeps it out of shared logs.
 - **Cancel by session** — `POST /api/sessions/{id}/cancel` stops the turn that is
   running for a session, for clients that never see the internal turn id.
+- **Suggested next steps** — the `suggest` tool lets the agent propose 2–3
+  follow-up tasks once it finishes and verifies work. Suggestions stream to the
+  TUI and desktop app as a `suggestions` event, are stored in the session ledger
+  as a `suggestions` entry so `/resume` restores them, and appear in a `next`
+  panel. `/next all` (or `/next <n>`) moves them into the durable backlog, and
+  `POST /api/backlog` does the same for the desktop app. The agent sees a
+  `<suggestions>` system section so it does not repeat itself.
+- **Parallel edits cannot collide** — `spawn_teammate` now forces `isolate` for
+  any teammate whose `tools` can write (including the default full registry),
+  so each writer runs in its own detached git worktree; outside a git repository
+  the teammate shares the checkout and relies on file claims. In the shared
+  checkout the lead, sub-agents, and non-isolated teammates share a file-claim
+  registry: writing a file another agent owns is refused with its name,
+  overwriting a file that changed after the last read fails with the last
+  writer's name, and claims are released at turn end. `/team` and `task_list`
+  list the files currently being edited.
 
 ## [0.8.2] - 2026-12-01
 
@@ -344,7 +396,8 @@ First tagged release.
 - Skills and plugins, project context loading, an installer script, an npm
   package, and a documentation site.
 
-[Unreleased]: https://github.com/seashyne/mybot-cli/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/seashyne/mybot-cli/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/seashyne/mybot-cli/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/seashyne/mybot-cli/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/seashyne/mybot-cli/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/seashyne/mybot-cli/compare/v0.7.0...v0.8.0
