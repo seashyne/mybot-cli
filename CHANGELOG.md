@@ -8,6 +8,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI on Windows** — the teammate merge test no longer expects LF bytes on a
+  CRLF checkout (the test repository pins `core.autocrlf=false`), and the
+  explicit-model spawn test no longer depends on the runner speed: the closed
+  provider port fails without retries, so the teammate reports back
+  immediately instead of waiting for a backoff.
+- **CI never hangs forever** — the test job has a 30 minute timeout and runs
+  with `RUST_BACKTRACE=1`, so a stuck test fails the job with a usable log.
+
 ## [0.9.0] - 2026-12-03
 
 Precise multi-file editing, agent-suggested next steps, and a team that runs in

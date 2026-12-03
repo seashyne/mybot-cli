@@ -30,6 +30,9 @@ async fn merge_worktree_commits_merges_and_cleans_up() {
         assert!(status.success(), "git {args:?} failed");
     };
     git(&["init", "-q"]);
+    // Windows checkouts default to CRLF; keep the blob bytes as written so the
+    // merge result is the same on every platform.
+    git(&["config", "core.autocrlf", "false"]);
     std::fs::write(dir.path().join("a.txt"), "v1\n").unwrap();
     git(&["add", "a.txt"]);
     git(&["commit", "-q", "-m", "init"]);
@@ -52,9 +55,11 @@ async fn merge_worktree_commits_merges_and_cleans_up() {
 
     let out = tool.execute(&json!({"name": "worker"}), &ctx()).await;
     assert!(!out.is_error, "{}", out.content);
+    let merged = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
-        "v2\n"
+        merged.replace("\r\n", "\n"),
+        "v2\n",
+        "the merge did not bring the teammate's change"
     );
     assert!(!worktree.path.exists());
     assert!(team.pending_worktrees().await.is_empty());

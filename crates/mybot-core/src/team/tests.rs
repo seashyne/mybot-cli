@@ -282,6 +282,9 @@ async fn spawn_validates_explicit_model_and_records_it_on_member() {
         crate::config::ProviderConfig {
             base_url: Some("http://127.0.0.1:1234/v1".into()),
             model: Some("qwen2.5".into()),
+            // The port is closed on purpose: the teammate fails at once instead of
+            // retrying with a backoff, so the test never depends on the runner speed.
+            max_retries: 0,
             ..crate::config::ProviderConfig::defaults_for(crate::config::ProviderKind::OpenAi)
         },
     );
@@ -321,5 +324,6 @@ async fn spawn_validates_explicit_model_and_records_it_on_member() {
     assert_eq!(members.len(), 1);
     assert_eq!(members[0].name, name);
     assert_eq!(members[0].model.as_deref(), Some("local/qwen2.5"));
-    assert!(team.wait_idle(Duration::from_secs(3)).await);
+    // Slow Windows runners need more than a moment to fail the closed connection.
+    assert!(team.wait_idle(Duration::from_secs(20)).await);
 }
