@@ -107,6 +107,9 @@ jobs:
     name: publish npm package
     needs: publish
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
@@ -115,18 +118,10 @@ jobs:
           node-version: "24"
           registry-url: https://registry.npmjs.org
 
-      - name: Stage for publish (skipped without NPM_TOKEN)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm (trusted publishing)
         run: |
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "NPM_TOKEN is not set; skipping npm publish."
-            exit 0
-          fi
           cd npm
           npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
-          # The CI token may only stage; a maintainer approves with 2FA before
-          # the version reaches the live registry.
-          npm stage publish --access public
-          npm stage list mybot-cli || true
-          echo "::notice title=npm staged::Approve ${GITHUB_REF_NAME#v} with: npm stage approve <stage-id>"
+          # OIDC: npm exchanges the GitHub token for a short-lived credential.
+          # The trusted publisher must allow the direct "npm publish" action.
+          npm publish --access public
