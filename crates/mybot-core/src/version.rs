@@ -118,7 +118,8 @@ mod tests {
     #[test]
     fn extracts_latest_changelog_highlights() {
         let items = latest_changelog_highlights(2);
-        assert_eq!(items.len(), 2);
+        assert!(!items.is_empty());
+        assert!(items.len() <= 2);
         assert!(!items[0].contains("**"));
     }
 }

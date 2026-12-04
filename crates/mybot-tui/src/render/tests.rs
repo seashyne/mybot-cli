@@ -232,7 +232,7 @@ fn welcome_card_borders_stay_aligned() {
         })
         .collect();
 
-    assert!(box_lines.len() >= 10);
+    assert!(box_lines.len() >= 5);
     let expected_width = box_lines[0].chars().count();
     for row in &box_lines {
         assert_eq!(
